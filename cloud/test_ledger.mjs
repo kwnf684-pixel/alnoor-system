@@ -94,5 +94,16 @@ try {
     has_function_privilege('authenticated','public.claim_electricity_subscription(text,text)','EXECUTE') as self_claim`)).rows[0];
   assert.deepEqual(checks,{anon_read:false,anon_invoice_read:false,client_write:false,private_data_read:false,self_claim:false});
   assert.deepEqual((await db.query(`select relrowsecurity from pg_class where oid in ('public.alnoor_invoices'::regclass,'public.alnoor_readings'::regclass,'public.alnoor_payments'::regclass,'alnoor_private.legacy_record_details'::regclass)`)).rows.map(x=>x.relrowsecurity),[true,true,true,true]);
+  await db.exec(`alter table public.electricity_subscriptions add column alley text,add column house_number text;update public.electricity_subscriptions set legacy_account_id='fixture-'||id;grant select on public.staff_mahala_assignments to authenticated;alter table public.staff_mahala_assignments enable row level security;create policy fixture_own_scope on public.staff_mahala_assignments for select to authenticated using(staff_user_id=(select auth.uid()));`);
+  await db.exec(await readFile(new URL('./fast_account_overview.sql',import.meta.url),'utf8'));
+  const overview='select subscription_id,debt_amount,credit_amount from public.alnoor_account_overview order by subscription_id';
+  assert.deepEqual(norm(await asUser(ids.manager,'aal2',overview)),[[1,0,130],[2,150,0],[3,null,null],[4,0,80]]);
+  assert.deepEqual(norm(await asUser(ids.director,'aal2',overview)),[[1,0,130],[3,null,null]]);
+  assert.deepEqual(norm(await asUser(ids.manager,'aal1',overview)),[]);
+  assert.deepEqual(norm(await asUser(ids.citizen,'aal1',overview)),[[2,150,0]]);
+  assert.deepEqual(norm(await asUser(ids.stranger,'aal2',overview)),[]);
+  const summary=(await asUser(ids.manager,'aal2','select account_count,credit_total,debt_total from public.alnoor_account_summary'))[0];
+  assert.deepEqual([Number(summary.account_count),Number(summary.credit_total),Number(summary.debt_total)],[4,210,150]);
+  assert.equal((await db.query("select has_table_privilege('anon','public.alnoor_account_overview','SELECT') as p")).rows[0].p,false);
   console.log('PASS: PostgreSQL schema; scope isolation; staff MFA; citizen isolation; read-only ledger; signed credit/debt; no-data; disabled self-claim.');
 } finally { await db.close(); }
