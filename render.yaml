@@ -1,0 +1,41 @@
+# Only the built cloud portal is published; the local legacy source is never served.
+services:
+  - type: web
+    runtime: static
+    name: alnoor-system-cloud
+    branch: main
+    buildCommand: cd cloud/portal && npm ci --include=dev && npm run build
+    staticPublishPath: cloud/portal/dist
+    autoDeployTrigger: commit
+    routes:
+      - type: rewrite
+        source: /staff.html
+        destination: /index.html
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://tjunkbstrwutlqglmfsx.supabase.co wss://tjunkbstrwutlqglmfsx.supabase.co; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex, nofollow
+      - path: /
+        name: Cache-Control
+        value: no-store
+      - path: /index.html
+        name: Cache-Control
+        value: no-store
+      - path: /staff.html
+        name: Cache-Control
+        value: no-store
