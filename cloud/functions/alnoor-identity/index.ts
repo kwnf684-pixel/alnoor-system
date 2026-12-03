@@ -3,7 +3,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.57.0';
 const PROJECT=Deno.env.get('SUPABASE_URL')!;
 const secret=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')||'{}').default;
 const publishable=Deno.env.get('SUPABASE_ANON_KEY') ?? JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS')||'{}').default;
-const allowed=new Set(['https://alnoor-system-cloud.onrender.com','http://localhost:4173','http://127.0.0.1:4173','http://localhost:8765','http://127.0.0.1:8765']);
+const allowed=new Set(['https://alnoor-system-cloud.onrender.com','https://alnoor-electricity-portal.chattyridge11.chatgpt.site','http://localhost:4173','http://127.0.0.1:4173','http://localhost:8765','http://127.0.0.1:8765']);
 const admin=createClient(PROJECT,secret,{auth:{autoRefreshToken:false,persistSession:false}});
 const client=()=>createClient(PROJECT,publishable,{auth:{autoRefreshToken:false,persistSession:false}});
 const roles=new Set(['it_admin','district_manager','auditor','collector','media','outages','custom']);
