@@ -76,6 +76,13 @@ try {
   assert.deepEqual(norm(await asUser(ids.disabled,'aal2',balances)),[]);
   assert.deepEqual(norm(await asUser(ids.citizen,'aal1',balances)),[[2,150,0]]);
   assert.deepEqual(norm(await asUser(ids.stranger,'aal2',balances)),[]);
+  // Even if a future broader base-subscription policy is added by mistake,
+  // the ledger independently enforces account ownership and staff scope.
+  await db.exec('create policy fixture_broad_base_read on public.electricity_subscriptions for select to authenticated using (true)');
+  assert.deepEqual(norm(await asUser(ids.stranger,'aal2',balances)),[]);
+  assert.deepEqual(norm(await asUser(ids.director,'aal2',balances)),[[1,0,130],[3,null,null]]);
+  assert.deepEqual(norm(await asUser(ids.citizen,'aal1',balances)),[[2,150,0]]);
+  await db.exec('drop policy fixture_broad_base_read on public.electricity_subscriptions');
   assert.equal((await asUser(ids.director,'aal2','select * from public.alnoor_invoices')).length,1);
   assert.equal((await asUser(ids.citizen,'aal1','select * from public.alnoor_readings')).length,1);
   assert.equal((await asUser(ids.stranger,'aal2','select * from public.alnoor_payments')).length,0);

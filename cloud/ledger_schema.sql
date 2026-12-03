@@ -93,14 +93,29 @@ alter table public.alnoor_payments enable row level security;
 revoke all on public.alnoor_invoices,public.alnoor_readings,public.alnoor_payments from public,anon,authenticated;
 grant select on public.alnoor_invoices,public.alnoor_readings,public.alnoor_payments to authenticated;
 
--- The referenced subscription already has RLS for verified citizen links and scoped staff.
+-- Check the specific account explicitly, in addition to the subscription's own RLS.
+-- An authenticated user alone is never sufficient. The helper is invoker-security,
+-- so the caller must also be allowed to read the underlying subscription/link rows.
+create function alnoor_private.can_read_ledger(p_subscription_id bigint)
+returns boolean language sql stable security invoker set search_path = '' as $$
+  select (select auth.uid()) is not null and exists(
+    select 1 from public.electricity_subscriptions s
+    where s.id=p_subscription_id and (
+      ((select auth.jwt()->>'aal')='aal2' and alnoor_private.staff_in_scope(
+        array['general_manager','auditor','district_manager','collector'],s.area,s.mahala))
+      or exists(select 1 from public.citizen_subscription_links l
+        where l.subscription_id=s.id and l.user_id=(select auth.uid()))));
+$$;
+revoke execute on function alnoor_private.can_read_ledger(bigint) from public,anon;
+grant execute on function alnoor_private.can_read_ledger(bigint) to authenticated;
+
 -- Read-only until server-validated financial operations are implemented.
 create policy alnoor_invoice_read_linked_or_scoped on public.alnoor_invoices
-  for select to authenticated using ((select auth.uid()) is not null and subscription_id in (select id from public.electricity_subscriptions));
+  for select to authenticated using (alnoor_private.can_read_ledger(alnoor_invoices.subscription_id));
 create policy alnoor_reading_read_linked_or_scoped on public.alnoor_readings
-  for select to authenticated using ((select auth.uid()) is not null and subscription_id in (select id from public.electricity_subscriptions));
+  for select to authenticated using (alnoor_private.can_read_ledger(alnoor_readings.subscription_id));
 create policy alnoor_payment_read_linked_or_scoped on public.alnoor_payments
-  for select to authenticated using ((select auth.uid()) is not null and subscription_id in (select id from public.electricity_subscriptions));
+  for select to authenticated using (alnoor_private.can_read_ledger(alnoor_payments.subscription_id));
 
 -- Preserve V53's accounting rule: signed billed amount minus payments; show credit separately.
 create view public.alnoor_balances with (security_invoker=true) as
@@ -115,6 +130,7 @@ create view public.alnoor_balances with (security_invoker=true) as
     case when s.data_status='no_data' and billed.amount is null and paid.amount is null then null else greatest(coalesce(paid.amount,0)-coalesce(billed.amount,0),0) end::numeric(18,2) as credit_amount
   from public.electricity_subscriptions s
   left join billed on billed.subscription_id=s.id
-  left join paid on paid.subscription_id=s.id;
+  left join paid on paid.subscription_id=s.id
+  where alnoor_private.can_read_ledger(s.id);
 revoke all on public.alnoor_balances from public,anon,authenticated;
 grant select on public.alnoor_balances to authenticated;
