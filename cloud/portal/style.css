@@ -18,3 +18,9 @@ main:has(#recordsPanel:not(.hidden)):has(#dashboard:not(.hidden)){max-width:1810
 .manager-nav button{border-radius:10px;padding:12px 15px}
 #recordsPanel,#summaryPanel,#managementPanel{background:#fff;border:1px solid #e1e7f0;border-radius:13px;padding:17px;margin:14px 0;box-shadow:0 2px 12px #17315b0a}
 #login{padding:17px}
+main:has(#agedPanel:not(.hidden)):has(#dashboard:not(.hidden)){max-width:1810px}
+#agedPanel{background:#fff;border:1px solid #e1e7f0;border-radius:13px;padding:17px;margin:14px 0;box-shadow:0 2px 12px #17315b0a}
+.aged-grid{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:12px}
+.aged-grid input,.aged-grid select{width:100%;font:inherit;padding:11px;min-height:43px;margin:5px 0 0;border:1px solid #aab8cc;border-radius:8px;background:white;color:#14243b}
+.aged-grid button{display:block;margin-top:5px;background:#e9eef8;color:#15386e}
+#agedPanel table{min-width:max-content}#agedPanel th,#agedPanel td{white-space:nowrap;vertical-align:middle;text-align:center;border-inline-end:1px solid #e4eaf3}#agedPanel td:first-child{text-align:right}#agedPanel td:nth-child(2),#agedPanel td:nth-child(4),#agedPanel td:nth-child(5){direction:ltr;unicode-bidi:isolate}

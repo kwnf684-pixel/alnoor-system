@@ -120,5 +120,12 @@ try {
   const summary=(await asUser(ids.manager,'aal2','select account_count,credit_total,debt_total from public.alnoor_account_summary'))[0];
   assert.deepEqual([Number(summary.account_count),Number(summary.credit_total),Number(summary.debt_total)],[4,210,150]);
   assert.equal((await db.query("select has_table_privilege('anon','public.alnoor_account_overview','SELECT') as p")).rows[0].p,false);
+  await db.exec(await readFile(new URL('./aged_debt.sql',import.meta.url),'utf8'));
+  const report=(await asUser(ids.manager,'aal2',"select public.alnoor_aged_report('2026-11-30') report"))[0].report;
+  assert.equal(report.count,1);assert.equal(report.total,150);assert.equal(report.rows[0].oldest,'2026-10-22');assert.equal(report.rows[0].months,1);assert.equal(report.rows[0].remainderDays,8);
+  assert.equal((await asUser(ids.director,'aal2',"select public.alnoor_aged_report('2026-11-30') report"))[0].report.count,0);
+  await assert.rejects(()=>asUser(ids.manager,'aal1',"select public.alnoor_aged_report('2026-11-30')"),/Not authorized/);
+  await assert.rejects(()=>asUser(ids.citizen,'aal2',"select public.alnoor_aged_report('2026-11-30')"),/Not authorized/);
+  assert.equal((await asUser(ids.stranger,'aal2','select * from public.alnoor_aged_entries')).length,0);
   console.log('PASS: PostgreSQL schema; scope isolation; staff MFA; citizen isolation; read-only ledger; signed credit/debt; no-data; disabled self-claim.');
 } finally { await db.close(); }
