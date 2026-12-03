@@ -145,5 +145,18 @@ try {
   assert.equal((await asUser(collector,'aal2',"select * from public.alnoor_collector_search()")).length,0);
   assert.equal((await asUser(collector,'aal1',"select * from public.alnoor_collector_search(p_account=>'00000000001')")).length,0);
   assert.equal((await asUser(ids.stranger,'aal2',"select * from public.alnoor_collector_search(p_account=>'00000000001')")).length,0);
+  await db.exec(await readFile(new URL('./credit_report.sql',import.meta.url),'utf8'));
+  const credit=(await asUser(ids.manager,'aal2','select public.alnoor_credit_report() r'))[0].r;
+  assert.equal(credit.scopeCount,2);assert.equal(credit.scopeTotal,210);assert.equal(credit.rows[0].credit_amount,130);
+  const scopedCredit=(await asUser(ids.director,'aal2','select public.alnoor_credit_report() r'))[0].r;
+  assert.equal(scopedCredit.scopeCount,1);assert.equal(scopedCredit.scopeTotal,130);
+  await assert.rejects(()=>asUser(ids.citizen,'aal2','select public.alnoor_credit_report()'),/Not authorized/);
+  await db.exec(await readFile(new URL('./unpaid_report.sql',import.meta.url),'utf8'));
+  const unpaid=(await asUser(ids.manager,'aal2','select public.alnoor_unpaid_report() r'))[0].r;assert.equal(unpaid.count,1);assert.equal(unpaid.total,150);
+  await assert.rejects(()=>asUser(ids.director,'aal2','select public.alnoor_unpaid_report()'),/Not authorized/);
+  await db.exec(await readFile(new URL('./finance_report.sql',import.meta.url),'utf8'));
+  const finance=(await asUser(ids.manager,'aal2',"select public.alnoor_finance_report('2026-10-22') r"))[0].r;assert.equal(finance.monthDue,200);assert.equal(finance.debt,150);
+  const financeDirector=(await asUser(ids.director,'aal2',"select public.alnoor_finance_report('2026-10-22') r"))[0].r;assert.equal(financeDirector.monthDue,-100);assert.equal(financeDirector.debt,0);
+  await assert.rejects(()=>asUser(ids.stranger,'aal2','select public.alnoor_finance_report()'),/Not authorized/);
   console.log('PASS: PostgreSQL schema; scope isolation; staff MFA; citizen isolation; read-only ledger; signed credit/debt; no-data; disabled self-claim.');
 } finally { await db.close(); }
