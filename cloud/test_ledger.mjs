@@ -158,5 +158,19 @@ try {
   const finance=(await asUser(ids.manager,'aal2',"select public.alnoor_finance_report('2026-10-22') r"))[0].r;assert.equal(finance.monthDue,200);assert.equal(finance.debt,150);
   const financeDirector=(await asUser(ids.director,'aal2',"select public.alnoor_finance_report('2026-10-22') r"))[0].r;assert.equal(financeDirector.monthDue,-100);assert.equal(financeDirector.debt,0);
   await assert.rejects(()=>asUser(ids.stranger,'aal2','select public.alnoor_finance_report()'),/Not authorized/);
+  await db.exec(await readFile(new URL('./imported_records.sql',import.meta.url),'utf8'));
+  const imported=(await asUser(ids.manager,'aal2',"select public.alnoor_imported_records('00000000003') r"))[0].r;
+  assert.equal(imported.accountCount,4);assert.equal(imported.billed,200);assert.equal(imported.signedCredits,-100);assert.equal(imported.count,1);assert.equal(imported.rows[0].source_total,null);assert.equal(imported.rows[0].data_status,'no_data');
+  assert.equal((await asUser(ids.manager,'aal2','select public.alnoor_imported_records() r'))[0].r.rows.length,0);
+  await assert.rejects(()=>asUser(ids.director,'aal2','select public.alnoor_imported_records()'),/Not authorized/);
+  assert.equal((await asUser(ids.citizen,'aal2','select * from public.alnoor_import_details')).length,0);
+  await db.exec(`alter table public.staff_members add column staff_login text;update public.staff_members set staff_login='1001' where user_id='${ids.director}'`);
+  await db.exec(await readFile(new URL('./staff_scope.sql',import.meta.url),'utf8'));
+  await assert.rejects(()=>asUser(ids.manager,'aal2',"select public.alnoor_replace_staff_scope('1001',array['زيونة:710'])"),/Not authorized/);
+  await assert.rejects(()=>asUser(it,'aal1',"select public.alnoor_replace_staff_scope('1001',array['زيونة:710'])"),/Not authorized/);
+  await assert.rejects(()=>asUser(it,'aal2',"select public.alnoor_replace_staff_scope('1001',array['unknown:999'])"),/Invalid scope/);
+  assert.equal((await asUser(it,'aal2',"select public.alnoor_replace_staff_scope('1001',array['زيونة:710']) ok"))[0].ok,true);
+  assert.equal((await db.query(`select count(*) n from public.staff_mahala_assignments where staff_user_id='${ids.director}' and area='زيونة' and mahala='710'`)).rows[0].n,1);
+  assert.equal((await db.query('select count(*) n from alnoor_private.scope_change_history')).rows[0].n,1);
   console.log('PASS: PostgreSQL schema; scope isolation; staff MFA; citizen isolation; read-only ledger; signed credit/debt; no-data; disabled self-claim.');
 } finally { await db.close(); }
