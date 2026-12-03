@@ -223,5 +223,13 @@ try {
   assert.equal((await asUser(auditor,'aal2','select public.alnoor_auditor_register_list(true) r'))[0].r.count,0);
   assert.equal((await asUser(auditor,'aal2','select public.alnoor_auditor_register_list(false) r'))[0].r.rows[0].monthly_reading,150);
   assert.equal((await db.query('select count(*) n from public.alnoor_invoices')).rows[0].n,3);
+  await db.exec(await readFile(new URL('./director_report.sql',import.meta.url),'utf8'));
+  await db.exec(`insert into public.alnoor_invoices(legacy_id,subscription_id,invoice_number,issue_date,billed_amount) values ('director-fixture-1',100,'fixture-1','2026-10-01',100),('director-fixture-2',100,'fixture-2','2026-11-01',80);update public.alnoor_account_overview set invoice_count=2,billed_amount=180,paid_amount=120,debt_amount=60 where subscription_id=100;`);
+  const directorPaid=(await asUser(ids.director,'aal2',"select public.alnoor_director_report('paid') r"))[0].r;assert.equal(directorPaid.count,1);assert.equal(directorPaid.total,100);
+  const directorUnpaid=(await asUser(ids.director,'aal2',"select public.alnoor_director_report('unpaid') r"))[0].r;assert.equal(directorUnpaid.count,1);assert.equal(directorUnpaid.total,60);
+  assert.equal((await asUser(ids.director,'aal2',"select public.alnoor_director_report('subscribers','99000000001') r"))[0].r.count,1);
+  assert.equal((await asUser(ids.director,'aal2',"select public.alnoor_director_report('subscribers','00000000002') r"))[0].r.count,0);
+  await assert.rejects(()=>asUser(ids.director,'aal1','select public.alnoor_director_report()'),/Not authorized/);
+  await assert.rejects(()=>asUser(ids.citizen,'aal2','select public.alnoor_director_report()'),/Not authorized/);
   console.log('PASS: PostgreSQL schema; scope isolation; staff MFA; citizen isolation; read-only ledger; signed credit/debt; no-data; disabled self-claim.');
 } finally { await db.close(); }
