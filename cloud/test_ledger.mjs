@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+
+// Every row and identity in this test is synthetic, held in a disposable database.
+const db = new PGlite();
+const ids = {
+  manager:'00000000-0000-4000-8000-000000000001', director:'00000000-0000-4000-8000-000000000002',
+  citizen:'00000000-0000-4000-8000-000000000003', stranger:'00000000-0000-4000-8000-000000000004',
+  disabled:'00000000-0000-4000-8000-000000000005',
+};
+
+try {
+  await db.exec(`
+    create role anon nologin;
+    create role authenticated nologin;
+    create schema auth;
+    create schema alnoor_private;
+    create function auth.jwt() returns jsonb language sql stable as $$
+      select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb);
+    $$;
+    create function auth.uid() returns uuid language sql stable as $$select (auth.jwt()->>'sub')::uuid$$;
+    grant usage on schema auth, alnoor_private to authenticated;
+    grant execute on all functions in schema auth to authenticated;
+    create table public.staff_members(user_id uuid primary key,staff_role text not null,active boolean not null,
+      constraint staff_members_staff_role_check check(staff_role in ('general_manager','it_admin','district_manager','auditor','collector','media')));
+    create table public.staff_mahala_assignments(staff_user_id uuid,area text,mahala text);
+    create table public.electricity_subscriptions(id bigint primary key,subscription_number text unique,subscriber_name text,area text,mahala text);
+    create table public.citizen_subscription_links(subscription_id bigint primary key,user_id uuid not null);
+    create function alnoor_private.staff_has_role(allowed_roles text[]) returns boolean language sql stable security definer set search_path='' as $$
+      select exists(select 1 from public.staff_members s where s.user_id=auth.uid() and s.active and s.staff_role=any(allowed_roles));
+    $$;
+    create function alnoor_private.staff_in_scope(allowed_roles text[],p_area text,p_mahala text) returns boolean language sql stable security definer set search_path='' as $$
+      select exists(select 1 from public.staff_members s where s.user_id=auth.uid() and s.active and s.staff_role=any(allowed_roles)
+        and (s.staff_role='general_manager' or exists(select 1 from public.staff_mahala_assignments a where a.staff_user_id=s.user_id and a.area=p_area and a.mahala=p_mahala)));
+    $$;
+    create function public.claim_electricity_subscription(text,text) returns boolean language sql as $$select false$$;
+    grant execute on function public.claim_electricity_subscription(text,text) to authenticated;
+    alter table public.electricity_subscriptions enable row level security;
+    alter table public.citizen_subscription_links enable row level security;
+    grant select on public.electricity_subscriptions,public.citizen_subscription_links to authenticated;
+    create policy authorized_staff_read_subscriptions on public.electricity_subscriptions for select to authenticated
+      using (alnoor_private.staff_in_scope(array['general_manager','auditor','district_manager','collector'],area,mahala));
+    create policy citizen_can_read_linked_subscriptions on public.electricity_subscriptions for select to authenticated using
+      (exists(select 1 from public.citizen_subscription_links l where l.subscription_id=electricity_subscriptions.id and l.user_id=(select auth.uid())));
+    create policy citizen_can_read_own_links on public.citizen_subscription_links for select to authenticated using(user_id=(select auth.uid()));
+  `);
+
+  await db.exec(await readFile(new URL('./ledger_schema.sql', import.meta.url),'utf8'));
+  await db.exec(`
+    insert into public.staff_members values ('${ids.manager}','general_manager',true),('${ids.director}','district_manager',true),('${ids.disabled}','general_manager',false);
+    insert into public.staff_mahala_assignments values ('${ids.director}','zone-a','101');
+    insert into public.electricity_subscriptions(id,subscription_number,subscriber_name,area,mahala,data_status) values
+      (1,'00000000001','Fixture A','zone-a','101','complete'),(2,'00000000002','Fixture B','zone-b','102','complete'),(3,'00000000003','Fixture C','zone-a','101','no_data'),(4,'00000000004','Fixture D','zone-b','102','complete');
+    insert into public.citizen_subscription_links values (2,'${ids.citizen}');
+    insert into public.alnoor_invoices(legacy_id,subscription_id,issue_date,billed_amount) values
+      ('fixture-i1',1,'2026-10-22',-100),('fixture-i2',2,'2026-10-22',200),('fixture-i4',4,'2026-10-22',100);
+    insert into public.alnoor_payments(legacy_id,subscription_id,payment_date,amount,payment_method) values
+      ('fixture-p1',1,'2026-11-01',30,'cash'),('fixture-p2',2,'2026-11-01',50,'cash'),('fixture-p4',4,'2026-11-01',180,'cash');
+    insert into public.alnoor_readings(legacy_id,subscription_id,reading_date,reading_value) values
+      ('fixture-r1',1,'2026-10-22',100),('fixture-r2',2,'2026-10-22',300);
+    insert into alnoor_private.legacy_record_details(source_kind,legacy_id,payload) values ('invoice','fixture-i1','{"fixture":true}');
+  `);
+
+  async function asUser(user, aal, query) {
+    await db.query('select set_config(\'request.jwt.claims\',$1,false)',[JSON.stringify({sub:user,aal,role:'authenticated'})]);
+    await db.exec('set role authenticated');
+    try { return (await db.query(query)).rows; }
+    finally { await db.exec('reset role'); }
+  }
+  const balances='select subscription_id,debt_amount,credit_amount from public.alnoor_balances order by subscription_id';
+  const norm=rows=>rows.map(r=>[Number(r.subscription_id),r.debt_amount===null?null:Number(r.debt_amount),r.credit_amount===null?null:Number(r.credit_amount)]);
+  assert.deepEqual(norm(await asUser(ids.manager,'aal2',balances)),[[1,0,130],[2,150,0],[3,null,null],[4,0,80]]);
+  assert.deepEqual(norm(await asUser(ids.director,'aal2',balances)),[[1,0,130],[3,null,null]]);
+  assert.deepEqual(norm(await asUser(ids.manager,'aal1',balances)),[]);
+  assert.deepEqual(norm(await asUser(ids.disabled,'aal2',balances)),[]);
+  assert.deepEqual(norm(await asUser(ids.citizen,'aal1',balances)),[[2,150,0]]);
+  assert.deepEqual(norm(await asUser(ids.stranger,'aal2',balances)),[]);
+  assert.equal((await asUser(ids.director,'aal2','select * from public.alnoor_invoices')).length,1);
+  assert.equal((await asUser(ids.citizen,'aal1','select * from public.alnoor_readings')).length,1);
+  assert.equal((await asUser(ids.stranger,'aal2','select * from public.alnoor_payments')).length,0);
+  const checks=(await db.query(`select
+    has_table_privilege('anon','public.alnoor_balances','SELECT') as anon_read,
+    has_table_privilege('anon','public.alnoor_invoices','SELECT') as anon_invoice_read,
+    has_table_privilege('authenticated','public.alnoor_payments','INSERT') as client_write,
+    has_table_privilege('authenticated','alnoor_private.legacy_record_details','SELECT') as private_data_read,
+    has_function_privilege('authenticated','public.claim_electricity_subscription(text,text)','EXECUTE') as self_claim`)).rows[0];
+  assert.deepEqual(checks,{anon_read:false,anon_invoice_read:false,client_write:false,private_data_read:false,self_claim:false});
+  assert.deepEqual((await db.query(`select relrowsecurity from pg_class where oid in ('public.alnoor_invoices'::regclass,'public.alnoor_readings'::regclass,'public.alnoor_payments'::regclass,'alnoor_private.legacy_record_details'::regclass)`)).rows.map(x=>x.relrowsecurity),[true,true,true,true]);
+  console.log('PASS: PostgreSQL schema; scope isolation; staff MFA; citizen isolation; read-only ledger; signed credit/debt; no-data; disabled self-claim.');
+} finally { await db.close(); }

@@ -20,3 +20,4 @@ __pycache__/
 .venv/
 private/
 uploads/
+node_modules/
