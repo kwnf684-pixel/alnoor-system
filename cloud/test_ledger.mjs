@@ -69,6 +69,21 @@ try {
     finally { await db.exec('reset role'); }
   }
   const balances='select subscription_id,debt_amount,credit_amount from public.alnoor_balances order by subscription_id';
+  await db.exec(`alter table alnoor_private.legacy_record_details drop constraint legacy_record_details_source_kind_check;
+    alter table alnoor_private.legacy_record_details add constraint legacy_record_details_source_kind_check check(source_kind in ('subscriber','invoice','reading','payment','outage','audit','import','staff','settings','citizen','post','branch','ticket','receipt','cash_request'));
+    insert into alnoor_private.legacy_record_details(source_kind,legacy_id,payload) values
+    ('staff','1000','{"name":"Fixture Manager","role":"manager","enabled":true}'),
+    ('staff','1001','{"name":"Fixture Director","role":"director","enabled":true,"scope":"fixture"}'),
+    ('settings','assignments','{"fixture":{"scopeKeys":["zone-a/101"]}}'),
+    ('settings','importReview','{"financialOperationsBlocked":true}'),
+    ('post','fixture-post','{"title":"Fixture news","body":"Example","date":"2026-10-22","published":true}')`);
+  await db.exec(await readFile(new URL('./management_parity.sql', import.meta.url),'utf8'));
+  assert.equal((await asUser(ids.manager,'aal2','select * from public.alnoor_staff_registry')).length,2);
+  assert.equal((await asUser(ids.manager,'aal1','select * from public.alnoor_staff_registry')).length,0);
+  assert.equal((await asUser(ids.director,'aal2','select * from public.alnoor_staff_registry')).length,0);
+  assert.equal((await asUser(ids.stranger,'aal2','select * from public.alnoor_operational_settings')).length,0);
+  assert.equal((await asUser(ids.manager,'aal2','select * from public.alnoor_operational_settings'))[0].financial_operations_blocked,true);
+  assert.equal((await asUser(ids.manager,'aal2','select * from public.alnoor_news')).length,1);
   const norm=rows=>rows.map(r=>[Number(r.subscription_id),r.debt_amount===null?null:Number(r.debt_amount),r.credit_amount===null?null:Number(r.credit_amount)]);
   assert.deepEqual(norm(await asUser(ids.manager,'aal2',balances)),[[1,0,130],[2,150,0],[3,null,null],[4,0,80]]);
   assert.deepEqual(norm(await asUser(ids.director,'aal2',balances)),[[1,0,130],[3,null,null]]);
