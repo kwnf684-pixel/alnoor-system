@@ -11,6 +11,7 @@ const types={'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=ut
 const index=await readFile(join(root,'index.html'));
 const citizen=await readFile(join(root,'citizen.html'));
 const assets=new Map();for(const name of await readdir(join(root,'assets'))){if(!/^[A-Za-z0-9][A-Za-z0-9._ -]+$/.test(name)||!types[extname(name)])continue;const path=join(root,'assets',name);if((await stat(path)).isFile())assets.set('/assets/'+name,{path,type:types[extname(name)]});}
+for(const name of ['company-logo.jpg','apple-touch-icon.png']){const path=join(root,name);if((await stat(path)).isFile())assets.set('/'+name,{path,type:types[extname(name)]});}
 if(!assets.size)throw Error('Production assets are missing');
 const common={
  'Content-Security-Policy':`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' ${origin} ${ws}; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
