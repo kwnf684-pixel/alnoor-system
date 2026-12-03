@@ -16,7 +16,6 @@ import {directorOverview,directorSubscribers} from './director.js';
 const supabase=createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false,autoRefreshToken:true}});
 const $=id=>document.getElementById(id),fmt=v=>v==null?'لا توجد بيانات':Number(v).toLocaleString('en-US')+' د.ع';
 $('headerLogo').src=companyLogo;$('loginBrandImg').src=companyLogo;
-const citizenLink=document.createElement('a');citizenLink.href='/citizen.html';citizenLink.className='portal-switch';citizenLink.textContent='نافذة المواطن';$('login').append(citizenLink);
 const agedReport=setupAgedReport(supabase,$('agedPanel'));
 const creditReport=setupCreditReport(supabase,$('creditPanel'));
 const unpaidReport=setupUnpaidReport(supabase,$('unpaidPanel'));
