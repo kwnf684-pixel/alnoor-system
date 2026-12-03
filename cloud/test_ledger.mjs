@@ -209,5 +209,19 @@ try {
   await db.exec(await readFile(new URL('./auditor_list.sql',import.meta.url),'utf8'));
   assert.equal((await asUser(auditor,'aal2','select public.alnoor_auditor_register_list(true) r'))[0].r.count,1);
   assert.equal((await asUser(ids.manager,'aal2','select public.alnoor_auditor_register_list() r'))[0].r.count,0);
+  await db.exec(await readFile(new URL('./monthly_reading_import.sql',import.meta.url),'utf8'));
+  const batch="jsonb_build_array(jsonb_build_object('account','99000000001','reading','150','date',(now() at time zone 'Asia/Baghdad')::date::text))";
+  const preview=`select public.alnoor_import_current_month_readings(${batch},false) r`,save=`select public.alnoor_import_current_month_readings(${batch},true) r`;
+  await assert.rejects(()=>asUser(ids.manager,'aal2',preview),/Not authorized/);
+  await assert.rejects(()=>asUser(auditor,'aal1',preview),/Not authorized/);
+  assert.equal((await asUser(auditor,'aal2',preview))[0].r.accepted,1);
+  assert.equal((await db.query('select count(*) n from alnoor_private.monthly_reading_uploads')).rows[0].n,0);
+  assert.equal((await asUser(auditor,'aal2',`select public.alnoor_import_current_month_readings(${batch}||${batch},false) r`))[0].r.rejected,2);
+  assert.equal((await asUser(auditor,'aal2',"select public.alnoor_import_current_month_readings('[{\"account\":\"99000000001\",\"reading\":\"150\",\"date\":\"2020-01-01\"}]'::jsonb) r"))[0].r.rows[0].status,'invalid_date');
+  assert.equal((await asUser(auditor,'aal2',save))[0].r.rows[0].status,'saved');
+  assert.equal((await asUser(auditor,'aal2',save))[0].r.rows[0].status,'already_registered');
+  assert.equal((await asUser(auditor,'aal2','select public.alnoor_auditor_register_list(true) r'))[0].r.count,0);
+  assert.equal((await asUser(auditor,'aal2','select public.alnoor_auditor_register_list(false) r'))[0].r.rows[0].monthly_reading,150);
+  assert.equal((await db.query('select count(*) n from public.alnoor_invoices')).rows[0].n,3);
   console.log('PASS: PostgreSQL schema; scope isolation; staff MFA; citizen isolation; read-only ledger; signed credit/debt; no-data; disabled self-claim.');
 } finally { await db.close(); }

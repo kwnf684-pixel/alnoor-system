@@ -1,1 +1,1 @@
-{"name":"alnoor-cloud-portal","private":true,"type":"module","scripts":{"build":"vite build","dev":"vite --port 4173"},"dependencies":{"@supabase/supabase-js":"2.57.0"},"devDependencies":{"vite":"6.4.1"}}
+{"name":"alnoor-cloud-portal","private":true,"type":"module","scripts":{"build":"vite build","dev":"vite --port 4173"},"dependencies":{"@supabase/supabase-js":"2.57.0","xlsx":"https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"},"devDependencies":{"vite":"6.4.1"}}
