@@ -187,5 +187,27 @@ try {
   assert.equal((await asUser(outageOfficer,'aal2',"select public.alnoor_outage_review_list('returned') r"))[0].r.count,1);
   assert.equal((await db.query('select count(*) n from alnoor_private.outage_review_events')).rows[0].n,3);
   assert.equal((await db.query('select count(*) n from public.alnoor_payments')).rows[0].n,3);
+  await db.exec(`alter table public.electricity_subscriptions add column created_by uuid;alter table public.electricity_subscriptions alter column id add generated always as identity (start with 100);create table public.electricity_meters(id bigint generated always as identity primary key,subscription_id bigint unique,meter_number text unique,consumer_type text,founding_reading bigint,created_by uuid);`);
+  const auditor='00000000-0000-4000-8000-000000000011';await db.exec(`insert into public.staff_members(user_id,staff_role,active,staff_login,full_name) values ('${auditor}','auditor',true,'1002','Fixture Auditor');insert into public.staff_mahala_assignments values ('${auditor}','زيونة','710')`);
+  await db.exec(await readFile(new URL('./auditor_registration.sql',import.meta.url),'utf8'));
+  const register="select public.alnoor_register_subscriber('Fixture New','subscription-fixture','99000000001','meter-fixture','زيونة','710','1','2','منزل',123) r";
+  await assert.rejects(()=>asUser(ids.manager,'aal2',register),/Not authorized/);
+  await assert.rejects(()=>asUser(auditor,'aal1',register),/Not authorized/);
+  assert.equal((await asUser(auditor,'aal2',register))[0].r.ok,true);
+  await assert.rejects(()=>asUser(auditor,'aal2',register),/Duplicate identifier/);
+  assert.equal((await db.query('select count(*) n from public.electricity_meters')).rows[0].n,1);
+  assert.equal((await db.query('select count(*) n from public.alnoor_invoices')).rows[0].n,3);
+  assert.equal((await db.query("select latest_reading from public.alnoor_account_overview where subscription_number='99000000001'")).rows[0].latest_reading,'123.000');
+  await db.exec(await readFile(new URL('./citizen_tickets.sql',import.meta.url),'utf8'));
+  const ticket="insert into public.alnoor_citizen_tickets(subscription_id,type,description) values (2,'Fixture request','Fixture description') returning id";
+  await assert.rejects(()=>asUser(ids.stranger,'aal1',ticket));
+  assert.equal((await asUser(ids.citizen,'aal1',ticket)).length,1);
+  assert.equal((await asUser(ids.director,'aal2','select * from public.alnoor_citizen_tickets')).length,0);
+  assert.equal((await asUser(ids.manager,'aal2','select * from public.alnoor_citizen_tickets')).length,1);
+  assert.equal((await asUser(ids.citizen,'aal1',"update public.alnoor_citizen_tickets set status='مكتمل' returning id")).length,0);
+  assert.equal((await asUser(ids.manager,'aal2',"update public.alnoor_citizen_tickets set status='مكتمل' returning id")).length,1);
+  await db.exec(await readFile(new URL('./auditor_list.sql',import.meta.url),'utf8'));
+  assert.equal((await asUser(auditor,'aal2','select public.alnoor_auditor_register_list(true) r'))[0].r.count,1);
+  assert.equal((await asUser(ids.manager,'aal2','select public.alnoor_auditor_register_list() r'))[0].r.count,0);
   console.log('PASS: PostgreSQL schema; scope isolation; staff MFA; citizen isolation; read-only ledger; signed credit/debt; no-data; disabled self-claim.');
 } finally { await db.close(); }

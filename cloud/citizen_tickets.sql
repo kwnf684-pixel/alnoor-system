@@ -1,0 +1,15 @@
+-- Citizen requests: verified linked accounts only; managers review, directors are scoped.
+create table public.alnoor_citizen_tickets (
+ id bigint generated always as identity primary key,subscription_id bigint not null references public.electricity_subscriptions(id),created_by uuid not null default auth.uid(),type text not null check(length(trim(type)) between 1 and 100),description text not null check(length(trim(description)) between 1 and 5000),phone text,attachment text,
+ status text not null default 'جديد' check(status in ('جديد','قيد المراجعة','محال للفريق المختص','قيد المعالجة','مكتمل','مغلق')),assignee text,archived boolean not null default false,created_at timestamptz not null default now(),
+ check(phone is null or length(phone)<=40),check(assignee is null or length(assignee)<=200),check(attachment is null or (length(attachment)<=4000000 and attachment ~ '^data:(image/(png|jpeg|webp)|application/pdf);base64,')));
+alter table public.alnoor_citizen_tickets enable row level security;
+revoke all on public.alnoor_citizen_tickets from public,anon,authenticated;
+grant select on public.alnoor_citizen_tickets to authenticated;
+grant insert(subscription_id,type,description,phone,attachment) on public.alnoor_citizen_tickets to authenticated;
+grant update(status,assignee,archived) on public.alnoor_citizen_tickets to authenticated;
+create index alnoor_tickets_account_idx on public.alnoor_citizen_tickets(subscription_id,created_at desc);
+create policy alnoor_ticket_owner_read on public.alnoor_citizen_tickets for select to authenticated using (not archived and created_by=(select auth.uid()) and subscription_id in(select l.subscription_id from public.citizen_subscription_links l where l.user_id=(select auth.uid())));
+create policy alnoor_ticket_owner_create on public.alnoor_citizen_tickets for insert to authenticated with check (created_by=(select auth.uid()) and not archived and status='جديد' and assignee is null and subscription_id in(select l.subscription_id from public.citizen_subscription_links l where l.user_id=(select auth.uid())));
+create policy alnoor_ticket_staff_read on public.alnoor_citizen_tickets for select to authenticated using ((select alnoor_private.staff_has_role(array['general_manager'])) or (not archived and exists(select 1 from public.electricity_subscriptions s where s.id=subscription_id and alnoor_private.staff_in_scope(array['district_manager'],s.area,s.mahala))));
+create policy alnoor_ticket_staff_update on public.alnoor_citizen_tickets for update to authenticated using ((select alnoor_private.staff_has_role(array['general_manager'])) or (not archived and exists(select 1 from public.electricity_subscriptions s where s.id=subscription_id and alnoor_private.staff_in_scope(array['district_manager'],s.area,s.mahala)))) with check ((select alnoor_private.staff_has_role(array['general_manager'])) or (not archived and exists(select 1 from public.electricity_subscriptions s where s.id=subscription_id and alnoor_private.staff_in_scope(array['district_manager'],s.area,s.mahala))));
