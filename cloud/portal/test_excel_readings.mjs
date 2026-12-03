@@ -6,4 +6,6 @@ for(const kind of ['xlsx','xls']){const result=parseReadingWorkbook(workbook([['
 const duplicate=parseReadingWorkbook(workbook([['رقم الحساب','القراءة الحالية'],['12345678901',10],['12345678901',20]]),'2026-12-03');assert.deepEqual(duplicate.rows.map(x=>x.status),['duplicate_file','duplicate_file']);assert.equal(duplicate.rows[0].date,'2026-12-03');
 const formula=parseReadingWorkbook(workbook([['رقم الحساب','القراءة'],['12345678901',123]],'xlsx',true),'2026-12-03');assert.equal(formula.rows[0].status,'formula_cell');
 assert.throws(()=>parseReadingWorkbook(workbook([['الاسم','الفاتورة'],['Fixture',100]]),'2026-12-03'),/أعمدة/);
+const large=[['رقم الحساب','القراءة']];for(let i=0;i<20501;i++)large.push([String(99000000000+i),i]);const largeResult=parseReadingWorkbook(workbook(large),'2026-12-03');assert.equal(largeResult.rows.length,20501);assert.equal(largeResult.rows.at(-1).status,'ready');assert.equal(largeResult.rows.at(-1).row,20502);
+console.log('PASS: 20,501 rows processed without truncation.');
 console.log('PASS: XLS and XLSX; V53 headers; Arabic numbers; date fallback; duplicate rejection; formula rejection.');
