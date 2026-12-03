@@ -172,5 +172,20 @@ try {
   assert.equal((await asUser(it,'aal2',"select public.alnoor_replace_staff_scope('1001',array['زيونة:710']) ok"))[0].ok,true);
   assert.equal((await db.query(`select count(*) n from public.staff_mahala_assignments where staff_user_id='${ids.director}' and area='زيونة' and mahala='710'`)).rows[0].n,1);
   assert.equal((await db.query('select count(*) n from alnoor_private.scope_change_history')).rows[0].n,1);
+  await db.exec(await readFile(new URL('./outage_review.sql',import.meta.url),'utf8'));
+  const outageOfficer='00000000-0000-4000-8000-000000000009',otherOfficer='00000000-0000-4000-8000-000000000010';
+  await db.exec(`alter table public.staff_members add column full_name text;insert into public.staff_members(user_id,staff_role,active,staff_login,full_name) values ('${outageOfficer}','outages',true,'1005','Fixture Officer'),('${otherOfficer}','outages',true,'1006','Other Fixture')`);
+  const referral=`select public.alnoor_outage_review_change('assign',array[2]::bigint[],'${outageOfficer}','all') r`;
+  await assert.rejects(()=>asUser(ids.manager,'aal1',referral),/Not authorized/);
+  await assert.rejects(()=>asUser(ids.director,'aal2',referral),/Not authorized/);
+  assert.equal((await asUser(ids.manager,'aal2',referral))[0].r.changed,1);
+  assert.equal((await asUser(outageOfficer,'aal2','select public.alnoor_outage_review_list() r'))[0].r.count,1);
+  assert.equal((await asUser(otherOfficer,'aal2','select public.alnoor_outage_review_list() r'))[0].r.count,0);
+  await assert.rejects(()=>asUser(outageOfficer,'aal2',"select public.alnoor_outage_review_change('status',array[2]::bigint[],p_status=>'cut')"),/Invalid status/);
+  assert.equal((await asUser(outageOfficer,'aal2',"select public.alnoor_outage_review_change('status',array[2]::bigint[],p_status=>'paid_reported') r"))[0].r.changed,1);
+  assert.equal((await asUser(ids.manager,'aal2',"select public.alnoor_outage_review_change('return',array[2]::bigint[]) r"))[0].r.changed,1);
+  assert.equal((await asUser(outageOfficer,'aal2',"select public.alnoor_outage_review_list('returned') r"))[0].r.count,1);
+  assert.equal((await db.query('select count(*) n from alnoor_private.outage_review_events')).rows[0].n,3);
+  assert.equal((await db.query('select count(*) n from public.alnoor_payments')).rows[0].n,3);
   console.log('PASS: PostgreSQL schema; scope isolation; staff MFA; citizen isolation; read-only ledger; signed credit/debt; no-data; disabled self-claim.');
 } finally { await db.close(); }
