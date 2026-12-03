@@ -4,13 +4,14 @@ import {stripTypeScriptTypes} from 'node:module';
 import {readFile} from 'node:fs/promises';
 const source=(await readFile(new URL('./functions/alnoor-identity/index.ts',import.meta.url),'utf8')).replace(/^import .*?;\s*/,'');
 const js=stripTypeScriptTypes(source,{mode:'strip'});
-let handler,created=0;
+let handler,created=0,assigned=[];
 const token=(aal)=>'x.'+Buffer.from(JSON.stringify({aal,session_id:'fixture-session'})).toString('base64url')+'.y';
 const admin={
   from(table){return {
     select(){return this},eq(){return this},gte(){return Promise.resolve({count:0,error:null})},
-    maybeSingle(){return Promise.resolve({data:table==='staff_members'?{user_id:'fixture-staff',active:true,staff_role:'general_manager'}:null,error:null})},
-    insert(){return Promise.resolve({error:null})}
+    maybeSingle(){return Promise.resolve({data:table==='staff_members'?{user_id:'fixture-staff',active:true,staff_role:'general_manager'}:table==='alnoor_staff_registry'?{full_name:'Fixture Director',staff_role:'district_manager',original_active:true,scope_keys:['zone:101']}:null,error:null})},
+    insert(rows){if(table==='staff_mahala_assignments')assigned.push(...rows);return Promise.resolve({error:null})},
+    update(){return {eq:async()=>({error:null})}}
   }},
   auth:{getUser:async jwt=>({data:{user:jwt===token('aal1')||jwt===token('aal2')?{id:'fixture-manager'}:null},error:null}),admin:{
     getUserById:async()=>({data:{user:{email:'fixture-private@example.invalid'}},error:null}),
@@ -29,6 +30,10 @@ assert.equal((await call(staff,{jwt:token('aal1')})).status,403);
 assert.equal(created,0);
 assert.equal((await call(staff,{jwt:token('aal2')})).status,201);
 assert.equal(created,1);
+const legacy={action:'staff_activate_legacy',staff_login:'1235',password:'fixture-strong-pass',staff_role:'general_manager'};
+assert.equal((await call(legacy,{jwt:token('aal1')})).status,403);
+assert.equal((await call(legacy,{jwt:token('aal2')})).status,201);
+assert.equal(created,2);assert.equal(assigned[0].area,'zone');assert.equal(assigned[0].mahala,'101');
 assert.equal((await call({action:'staff_login',staff_login:'1000',password:'wrong'})).status,401);
 assert.deepEqual((await call({action:'staff_login',staff_login:'١٠٠٠',password:'fixture-valid'})).body,{access_token:'fixture-access',refresh_token:'fixture-refresh'});
 console.log('PASS: verified MFA required for privileged account creation; public phone confirmation disabled; invalid logins are generic; private email not returned.');
