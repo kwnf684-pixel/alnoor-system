@@ -4,11 +4,13 @@
 <section class="panel" id="login"><div id="loginBrand"><img id="loginBrandImg" alt="شعار النور الثاقب"><div><b>شركة النور الثاقب للكهرباء</b></div></div><h2>دخول الموظفين</h2><form id="loginForm"><label>رقم الموظف<input id="loginNumber" required inputmode="numeric" autocomplete="username"></label><label>كلمة المرور<input id="password" required type="password" autocomplete="current-password"></label><button>تسجيل الدخول</button></form></section>
 <section class="panel hidden" id="mfa"><h2>التحقق الثنائي</h2><p id="mfaHint"></p><button id="enroll" type="button">إعداد تطبيق المصادقة</button><img id="qr" class="hidden" alt="رمز المصادقة"><form id="mfaForm"><label>رمز التحقق<input id="mfaCode" inputmode="numeric" autocomplete="one-time-code" required maxlength="6"></label><button>تحقق</button></form></section>
 <section class="panel hidden" id="dashboard">
-  <div class="bar"><h2 id="staffName"></h2><button id="logout" type="button">تسجيل الخروج</button></div>
-  <nav class="manager-nav" aria-label="أقسام النظام"><button id="home" type="button">الرئيسية — الأخبار والإرشاد</button><button id="employees" type="button">الموظفون وأصنافهم</button><button id="summary" type="button">الملخص المالي المركزي</button><button id="debt" type="button">القوائم غير المدفوعة</button><button id="aged" type="button">ديون الأشهر السابقة</button><button id="all" type="button">المشتركون والفواتير والذمم</button><button id="credit" type="button">الأرصدة الدائنة للمشتركين</button></nav>
+  <div class="bar"><span id="staffName"></span><button id="logout" type="button">تسجيل الخروج</button></div>
+  <div class="panel role-toolbar"><div id="roleIdentity"></div><button type="button" disabled title="النسخ الاحتياطي السحابي قيد الربط">تصدير نسخة احتياطية</button><button type="button" disabled title="الاستعادة السحابية قيد الربط">استيراد نسخة احتياطية</button></div>
+  <nav id="roleNav" class="manager-nav" aria-label="أقسام النظام"></nav>
   <p class="note">النسخة السحابية قيد استكمال الربط الآمن؛ أقسام العمليات الإدارية وإصدار الفواتير والتحصيل ما زالت محفوظة في V53 المحلي.</p>
   <div id="summaryPanel" class="metrics hidden" aria-live="polite"></div>
   <div id="managementPanel" class="hidden" aria-live="polite"></div>
+  <div id="rolePanel" class="hidden" aria-live="polite"></div>
   <div id="agedPanel" class="hidden" aria-live="polite"></div>
   <div id="recordsPanel"><h2 id="tableTitle">المشتركون والفواتير والذمم</h2>
     <div class="grid filters"><label>المنطقة<select id="area"><option value="">جميع المناطق</option><option>زيونة</option><option>الغدير</option><option>شارع فلسطين</option></select></label><label>المحلة<select id="mahala"><option value="">جميع المحلات</option></select></label><label>البحث بالاسم أو رقم الحساب أو المقياس<input id="search" type="search"></label><button id="searchBtn" type="button">بحث وتحديث</button></div>

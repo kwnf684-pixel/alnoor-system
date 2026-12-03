@@ -84,6 +84,18 @@ try {
   assert.equal((await asUser(ids.stranger,'aal2','select * from public.alnoor_operational_settings')).length,0);
   assert.equal((await asUser(ids.manager,'aal2','select * from public.alnoor_operational_settings'))[0].financial_operations_blocked,true);
   assert.equal((await asUser(ids.manager,'aal2','select * from public.alnoor_news')).length,1);
+  await db.exec(await readFile(new URL('./role_content.sql',import.meta.url),'utf8'));
+  const media='00000000-0000-4000-8000-000000000006',it='00000000-0000-4000-8000-000000000007';
+  await db.exec(`insert into public.staff_members values ('${media}','media',true),('${it}','it_admin',true)`);
+  const post="insert into public.alnoor_news(id,title,body,published) values ('fixture-new','Fixture title','Fixture body',true) returning id";
+  await assert.rejects(()=>asUser(ids.director,'aal2',post));
+  await assert.rejects(()=>asUser(media,'aal1',post));
+  assert.equal((await asUser(media,'aal2',post))[0].id,'fixture-new');
+  await asUser(media,'aal2',"update public.alnoor_news set archived=true,published=false where id='fixture-new'");
+  assert.equal((await asUser(ids.citizen,'aal1',"select * from public.alnoor_news where id='fixture-new'")).length,0);
+  const branch="insert into public.alnoor_branches(id,name,address,latitude,longitude) values ('fixture-branch','Fixture','Fixture address',33,44) returning id";
+  await assert.rejects(()=>asUser(media,'aal2',branch));
+  assert.equal((await asUser(it,'aal2',branch))[0].id,'fixture-branch');
   const norm=rows=>rows.map(r=>[Number(r.subscription_id),r.debt_amount===null?null:Number(r.debt_amount),r.credit_amount===null?null:Number(r.credit_amount)]);
   assert.deepEqual(norm(await asUser(ids.manager,'aal2',balances)),[[1,0,130],[2,150,0],[3,null,null],[4,0,80]]);
   assert.deepEqual(norm(await asUser(ids.director,'aal2',balances)),[[1,0,130],[3,null,null]]);
@@ -127,5 +139,11 @@ try {
   await assert.rejects(()=>asUser(ids.manager,'aal1',"select public.alnoor_aged_report('2026-11-30')"),/Not authorized/);
   await assert.rejects(()=>asUser(ids.citizen,'aal2',"select public.alnoor_aged_report('2026-11-30')"),/Not authorized/);
   assert.equal((await asUser(ids.stranger,'aal2','select * from public.alnoor_aged_entries')).length,0);
+  await db.exec(await readFile(new URL('./collector_search.sql',import.meta.url),'utf8'));
+  const collector='00000000-0000-4000-8000-000000000008';await db.exec(`insert into public.staff_members values ('${collector}','collector',true)`);
+  assert.equal((await asUser(collector,'aal2',"select * from public.alnoor_collector_search(p_account=>'00000000001')")).length,1);
+  assert.equal((await asUser(collector,'aal2',"select * from public.alnoor_collector_search()")).length,0);
+  assert.equal((await asUser(collector,'aal1',"select * from public.alnoor_collector_search(p_account=>'00000000001')")).length,0);
+  assert.equal((await asUser(ids.stranger,'aal2',"select * from public.alnoor_collector_search(p_account=>'00000000001')")).length,0);
   console.log('PASS: PostgreSQL schema; scope isolation; staff MFA; citizen isolation; read-only ledger; signed credit/debt; no-data; disabled self-claim.');
 } finally { await db.close(); }
