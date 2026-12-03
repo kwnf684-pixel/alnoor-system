@@ -21,3 +21,4 @@ __pycache__/
 private/
 uploads/
 node_modules/
+cloud/portal/dist/
