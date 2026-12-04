@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {mostVisible,watchReel} from './reels.js';
+let observeCallback,mutationCallback;const listeners=new Map();
+globalThis.document={hidden:false,body:{},addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)};
+globalThis.IntersectionObserver=class{constructor(cb){observeCallback=cb;}observe(){}unobserve(){}disconnect(){}};
+globalThis.MutationObserver=class{constructor(cb){mutationCallback=cb;}observe(){}disconnect(){}};
+const a={isConnected:true},b={isConnected:true};
+assert.equal(mostVisible([{slot:a,ratio:.4},{slot:b,ratio:.8}]).slot,b);
+function fakeVideo(){return {playing:false,play(){this.playing=true;this.onplay?.();return Promise.resolve();},pause(){this.playing=false;},addEventListener(name,fn){this['on'+name]=fn;}};}
+const va=fakeVideo(),vb=fakeVideo();let loads=0;
+const registerA=watchReel(a,async()=>{loads++;registerA(va);return va;});
+const registerB=watchReel(b,async()=>{loads++;registerB(vb);return vb;});
+const emit=(...pairs)=>observeCallback(pairs.map(([target,intersectionRatio])=>({target,intersectionRatio,isIntersecting:intersectionRatio>0})));
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+emit([a,.9],[b,.1]);await tick();assert.equal(va.playing,true);assert.equal(vb.playing,false);assert.equal(loads,1);
+emit([a,.1],[b,.9]);await tick();assert.equal(va.playing,false);assert.equal(vb.playing,true);assert.equal(loads,2);
+emit([b,.1]);await tick();assert.equal(vb.playing,false);
+emit([a,.9]);await tick();assert.equal(va.playing,true);assert.equal(loads,2);
+document.hidden=true;listeners.get('visibilitychange')();assert.equal(va.playing,false);
+document.hidden=false;listeners.get('visibilitychange')();await tick();assert.equal(va.playing,true);
+a.isConnected=false;b.isConnected=false;mutationCallback();assert.equal(va.playing,false);assert.equal(listeners.size,0);
+console.log('PASS: reels autoplay on visibility, pause on scroll, only one clip, hidden tab and detached panel cleanup.');
