@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {branchMapUrls} from './branch-maps.js';
+const links=branchMapUrls('33.3','44.4');
+const map=new URL(links.map),directions=new URL(links.directions);
+assert.equal(map.origin,'https://www.openstreetmap.org');
+assert.equal(map.searchParams.get('marker'),'33.3,44.4');
+assert.equal(map.searchParams.get('bbox').split(',').length,4);
+assert.equal(directions.origin,'https://www.google.com');
+assert.equal(directions.searchParams.get('destination'),'33.3,44.4');
+assert.equal(directions.searchParams.get('api'),'1');
+for(const invalid of [[null,44],['',44],[91,44],[33,181],[0,0],['javascript:alert(1)',44]])assert.equal(branchMapUrls(...invalid),null);
+console.log('PASS: branch coordinates, map markers, directions and invalid coordinates.');

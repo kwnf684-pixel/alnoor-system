@@ -14,7 +14,7 @@ const assets=new Map();for(const name of await readdir(join(root,'assets'))){if(
 for(const name of ['company-logo.jpg','apple-touch-icon.png']){const path=join(root,name);if((await stat(path)).isFile())assets.set('/'+name,{path,type:types[extname(name)]});}
 if(!assets.size)throw Error('Production assets are missing');
 const common={
- 'Content-Security-Policy':`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${origin}; media-src 'self' data: blob: ${origin}; connect-src 'self' ${origin} ${ws} ${origin.replace('.supabase.co','.storage.supabase.co')}; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
+ 'Content-Security-Policy':`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${origin}; media-src 'self' data: blob: ${origin}; connect-src 'self' ${origin} ${ws} ${origin.replace('.supabase.co','.storage.supabase.co')}; worker-src 'self' blob:; font-src 'self'; frame-src https://www.openstreetmap.org; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
  'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=()','X-Robots-Tag':'noindex, nofollow','Strict-Transport-Security':'max-age=31536000'
 };
 function send(req,res,status,data,type='text/plain; charset=utf-8',cache='no-store'){const bytes=Buffer.isBuffer(data)?data:Buffer.from(data);res.writeHead(status,{...common,'Content-Type':type,'Content-Length':bytes.length,'Cache-Control':cache});res.end(req.method==='HEAD'?undefined:bytes);}
