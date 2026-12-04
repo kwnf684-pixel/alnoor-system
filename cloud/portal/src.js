@@ -1,5 +1,7 @@
 import {createClient} from '@supabase/supabase-js';
 import './style.css';
+import './appearance.css';
+import {installAppearance} from './appearance.js';
 import {SUPABASE_URL,SUPABASE_KEY} from './config.js';
 import {prepareAuthenticator,qrImageSource,normalizeCode} from './mfa.js';
 import companyLogo from '../../alnoor 1.jpg';
@@ -19,14 +21,16 @@ import {directorOverview,directorSubscribers} from './director.js';
 const storage=tabStorage(),sectionKey='alnoor-staff-section';
 const supabase=createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,storage,storageKey:'alnoor-staff-session',autoRefreshToken:true,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id),fmt=v=>v==null?'لا توجد بيانات':Number(v).toLocaleString('en-US')+' د.ع';
-$('headerLogo').src=companyLogo;$('loginBrandImg').src=companyLogo;
+installAppearance($('themeToggle'));$('headerLogo').src=companyLogo;$('loginBrandImg').src=companyLogo;
 const agedReport=setupAgedReport(supabase,$('agedPanel'));
 const creditReport=setupCreditReport(supabase,$('creditPanel'));
 const unpaidReport=setupUnpaidReport(supabase,$('unpaidPanel'));
-const show=id=>['login','mfa','dashboard'].forEach(x=>$(x).classList.toggle('hidden',x!==id));
+const show=id=>{['login','mfa','dashboard'].forEach(x=>$(x).classList.toggle('hidden',x!==id));document.body.classList.toggle('staff-authenticated',id==='dashboard');if(id!=='dashboard')closeSidebar();};
+function closeSidebar(){$('dashboard').classList.remove('sidebar-open');$('sidebarToggle').setAttribute('aria-expanded','false');}
+$('sidebarToggle').onclick=()=>{const open=$('dashboard').classList.toggle('sidebar-open');$('sidebarToggle').setAttribute('aria-expanded',String(open));};
 const message=t=>{$('message').textContent=t};
 let user=null,staff=null,factorId=null,page=0,mode='all',busy=false,navRevision=0;
-const managerPdf=document.createElement('button');managerPdf.id='managerPdf';managerPdf.className='hidden';managerPdf.type='button';managerPdf.textContent='تصدير القسم PDF';$('roleNav').after(managerPdf);installManagerPrint($('dashboard'),managerPdf,()=>labelFor(staff?.staff_role,mode));
+const managerPdf=document.createElement('button');managerPdf.id='managerPdf';managerPdf.className='hidden';managerPdf.type='button';managerPdf.textContent='تصدير القسم PDF';$('roleNav').closest('aside').nextElementSibling.querySelector('.staff-topbar').after(managerPdf);installManagerPrint($('dashboard'),managerPdf,()=>labelFor(staff?.staff_role,mode));
 const manual=document.createElement('div');manual.className='hidden';const instruction=document.createElement('p');instruction.className='note';instruction.textContent='إذا تعذر مسح الباركود اختر إضافة حساب بواسطة مفتاح الإعداد في تطبيق المصادقة (استناداً إلى الوقت)، وأدخل المفتاح التالي:';const manualKey=document.createElement('code');manualKey.dir='ltr';manualKey.style.cssText='display:block;overflow-wrap:anywhere;user-select:all;padding:12px;background:#eef3fc;border-radius:8px;text-align:center';manual.append(instruction,manualKey);$('qr').after(manual);
 const back=document.createElement('button');back.type='button';back.textContent='العودة إلى تسجيل الدخول';back.style.marginTop='12px';$('mfa').append(back);
 function clearMfa(){manualKey.textContent='';manual.classList.add('hidden');$('qr').removeAttribute('src');$('qr').classList.add('hidden');$('mfaCode').value='';}
@@ -59,7 +63,7 @@ async function loadRows(){if(!staff||busy||mode==='summary')return;busy=true;try
 async function switchMode(next){
  if(busy||!staff||!permitted(staff.staff_role,next))return;const version=++navRevision;mode=next;storage.setItem(sectionKey,mode);page=0;
  const management=['home','employees'].includes(mode),imported=mode==='all'&&staff.staff_role==='general_manager',auditing=mode==='all'&&staff.staff_role==='auditor',director=mode==='all'&&staff.staff_role==='district_manager',special=!management&&!['aged','credit','debt'].includes(mode);
- $('roleNav').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.id===mode));$('summaryPanel').classList.add('hidden');$('recordsPanel').classList.add('hidden');$('managementPanel').classList.toggle('hidden',!management);$('agedPanel').classList.toggle('hidden',mode!=='aged');$('creditPanel').classList.toggle('hidden',mode!=='credit');$('unpaidPanel').classList.toggle('hidden',mode!=='debt');$('rolePanel').classList.toggle('hidden',!special);message('');
+ $('staffSectionTitle').textContent=labelFor(staff.staff_role,mode);closeSidebar();$('roleNav').querySelectorAll('button').forEach(b=>{const selected=b.id===mode;b.classList.toggle('active',selected);if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});$('summaryPanel').classList.add('hidden');$('recordsPanel').classList.add('hidden');$('managementPanel').classList.toggle('hidden',!management);$('agedPanel').classList.toggle('hidden',mode!=='aged');$('creditPanel').classList.toggle('hidden',mode!=='credit');$('unpaidPanel').classList.toggle('hidden',mode!=='debt');$('rolePanel').classList.toggle('hidden',!special);message('');
  $('managementPanel').replaceChildren();$('rolePanel').replaceChildren();if(mode==='aged')return agedReport.load();if(mode==='credit')return creditReport.load();if(mode==='debt')return unpaidReport.load();if(management){const p=element('div');$('managementPanel').append(p);return loadManagement(p,version,next);}
  const p=element('div');$('rolePanel').append(p);p.replaceChildren(element('h2',imported?'المشتركون — قاعدة البيانات المستوردة':director?'المشتركون والفواتير والذمم ضمن الصلاحية':mode==='collection'?'الجابي — البحث والتحصيل':mode==='outages'&&staff.staff_role!=='outages'?'القوائم التي عليها ديون — إحالات القطوعات':mode==='register'?'المدقق — تسجيل المشتركين والعدادات':mode==='reading'?'اعتماد قراءة شهرية وإصدار الفاتورة تلقائياً':labelFor(staff.staff_role,mode)));
  try{if(imported)await importedPanel(supabase,p);else if(auditing)await auditorList(supabase,p);else if(director)await directorSubscribers(supabase,p);else if(mode==='director')await directorOverview(supabase,p,staff);else if(mode==='register')await registrationPanel(supabase,p,staff,user.id);else if(mode==='reading')await monthlyReadingPanel(supabase,p);else if(mode==='excel')await auditorDatabasePanel(supabase,p);else if(mode==='tickets')await ticketsPanel(supabase,p,staff);else if(['publish','review'].includes(mode))await mediaPanel(supabase,p,mode);else if(mode==='branches')await branchesPanel(supabase,p);else if(mode==='scopes')await scopePanel(supabase,p);else if(['daily','history'].includes(mode))await paymentsPanel(supabase,p,staff,mode);else if(mode==='collection')await collectionPanel(supabase,p,staff);else if(mode==='summary')await financePanel(supabase,p,staff);else if(mode==='outages')await outagePanel(supabase,p,staff);else if(mode==='passwords')await managerPasswordPanel(supabase,p,staff);else p.append(element('p','لا توجد بيانات للعرض في هذا القسم.','note'));}catch(e){if(version===navRevision)message(e.message)}

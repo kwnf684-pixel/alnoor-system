@@ -7,6 +7,6 @@ export const menus={
  media:[['home','الرئيسية — الأخبار والإرشاد'],['publish','نشر الأخبار والصور والفيديو'],['review','مراجعة وحذف المنشورات']],
  outages:[['outages','مسؤول القطوعات — الإحالات اليومية']]
 };
-export function makeMenu(nav,role,onChange){const list=menus[role]||[['home','الرئيسية — الأخبار والإرشاد']];nav.replaceChildren(...list.map(([id,title])=>{const b=document.createElement('button');b.type='button';b.id=id;b.textContent=title;b.onclick=()=>onChange(id);return b;}));nav.classList.toggle('hidden',role==='outages');return list[0][0];}
+export function makeMenu(nav,role,onChange){const list=menus[role]||[['home','الرئيسية — الأخبار والإرشاد']];nav.replaceChildren(...list.map(([id,title])=>{const b=document.createElement('button');b.type='button';b.id=id;b.textContent=title;b.dataset.section=id;b.onclick=()=>onChange(id);return b;}));nav.classList.remove('hidden');return list[0][0];}
 export function labelFor(role,id){return menus[role]?.find(x=>x[0]===id)?.[1]||id;}
 export function permitted(role,id){return (menus[role]||[['home']]).some(x=>x[0]===id);}

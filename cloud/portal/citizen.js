@@ -1,5 +1,7 @@
 import {createClient} from '@supabase/supabase-js';
 import './style.css';
+import './appearance.css';
+import {installAppearance} from './appearance.js';
 import companyLogo from '../../alnoor 1.jpg';
 import {SUPABASE_URL,SUPABASE_KEY} from './config.js';
 import {newsCard,NEWS_FIELDS} from './management.js';
@@ -9,7 +11,7 @@ import {branchMapUrls} from './branch-maps.js';
 const storage=tabStorage(),sectionKey='alnoor-citizen-section';
 const client=createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,storage,storageKey:'alnoor-citizen-session',autoRefreshToken:true,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id),panel=$('citizenContent'),message=t=>$('message').textContent=t;
-$('headerLogo').src=companyLogo;
+installAppearance($('themeToggle'));$('headerLogo').src=companyLogo;
 // Confirmation redirects may contain an Auth token fragment. Do not retain it in the URL.
 if(location.hash.includes('access_token=')||location.hash.includes('error=')){const failed=location.hash.includes('error=');history.replaceState(null,'',location.pathname+location.search);message(failed?'تعذر تأكيد التسجيل. أعد المحاولة من البريد الإلكتروني.':'تمت العودة من رابط التأكيد. سجّل الدخول بحسابك.');}
 const el=(tag,value='',cls='')=>{const x=document.createElement(tag);x.textContent=value;if(cls)x.className=cls;return x;};

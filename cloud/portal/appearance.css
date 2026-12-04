@@ -1,0 +1,48 @@
+/* The original blue, yellow and orange company identity remains intact. */
+.theme-toggle{margin-inline-start:auto;flex-shrink:0;background:#ffffff17;border:1px solid #ffffff65;color:#fff;min-height:42px;padding:9px 13px;font-size:14px;white-space:nowrap}
+.theme-toggle:hover{background:#ffffff2b}
+.staff-authenticated header{padding:14px clamp(14px,2vw,28px)}
+.staff-authenticated main{max-width:none!important;padding:14px clamp(10px,2vw,24px) 36px}
+#dashboard{display:grid;grid-template-columns:minmax(235px,270px) minmax(0,1fr);gap:18px;align-items:start;margin:0}
+.staff-sidebar{background:#fff;border:1px solid #dce4f1;border-radius:14px;padding:14px;position:sticky;top:12px;max-height:calc(100dvh - 24px);overflow:auto;box-shadow:0 3px 12px #17315b0a}
+.staff-sidebar-brand{display:flex;align-items:center;gap:10px;padding:8px 5px 18px;border-bottom:1px solid #e1e7f0;margin-bottom:16px}
+.staff-sidebar-brand img{width:48px;height:48px;object-fit:contain;background:#fff;border-radius:8px;padding:2px;flex-shrink:0}
+.staff-sidebar-brand strong,.staff-sidebar-brand small{display:block}.staff-sidebar-brand strong{font-size:18px;color:#073b99}.staff-sidebar-brand small{font-size:12px;color:#64748b;margin-top:5px}
+.staff-sidebar-label{font-size:13px;color:#64748b;padding:0 8px}
+.staff-sidebar #roleNav{display:flex;flex-direction:column;align-items:stretch;gap:6px;position:static;background:transparent;padding:10px 0;margin:0}
+.staff-sidebar #roleNav button{display:flex;align-items:center;gap:10px;justify-content:flex-start;text-align:right;line-height:1.45;min-height:49px;padding:12px 10px;border:1px solid transparent;background:transparent;color:#294164;font-weight:600;border-radius:8px}
+.staff-sidebar #roleNav button::before{content:'▦';flex-shrink:0;font-size:19px;width:23px;text-align:center;color:#073b99}
+.staff-sidebar #roleNav button[data-section=home]::before{content:'⌂'}.staff-sidebar #roleNav button[data-section=employees]::before{content:'♙'}.staff-sidebar #roleNav button[data-section=summary]::before{content:'▤'}.staff-sidebar #roleNav button[data-section=passwords]::before{content:'⚿'}.staff-sidebar #roleNav button[data-section=branches]::before{content:'⌖'}.staff-sidebar #roleNav button[data-section=publish]::before{content:'✎'}
+.staff-sidebar #roleNav button:hover{background:#eff4fc;border-color:#dce4f1}.staff-sidebar #roleNav button.active{background:#073b99;color:#fff;border-inline-start:4px solid #e8b914}.staff-sidebar #roleNav button.active::before{color:#fff}
+.staff-workspace{min-width:0;width:100%}.staff-topbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px;background:#fff;border:1px solid #dce4f1;border-radius:12px;box-shadow:0 2px 12px #17315b0a}
+.staff-section-title{flex:1;min-width:150px}.staff-section-title small,.staff-section-title strong{display:block}.staff-section-title small{color:#64748b;font-size:12px;margin-bottom:5px}.staff-section-title strong{font-size:19px;color:#073b99;line-height:1.45}
+#staffName{font-size:14px;color:#475569;overflow-wrap:anywhere}.staff-topbar #logout{min-height:38px;padding:9px 12px}.sidebar-toggle{display:none}.staff-workspace .role-toolbar{margin:12px 0}.staff-workspace #managerPdf{margin:12px 0 0}.staff-workspace>:is(#rolePanel,#managementPanel,#agedPanel,#creditPanel,#unpaidPanel,#recordsPanel,#summaryPanel){width:100%;max-width:100%;margin:14px 0}
+@media(max-width:900px){#dashboard{grid-template-columns:minmax(0,1fr);gap:10px}.staff-sidebar{display:none;position:static;max-height:none}.sidebar-open .staff-sidebar{display:block}.sidebar-toggle{display:inline-flex;align-items:center;justify-content:center}.staff-topbar{padding:12px;gap:9px}.staff-section-title{min-width:130px}.staff-sidebar #roleNav{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}.staff-topbar #staffName{flex-basis:100%;order:3}.staff-sidebar-brand{padding-bottom:8px}.staff-authenticated main{padding:10px}}
+@media(max-width:520px){header{flex-wrap:wrap}.theme-toggle{font-size:12px;padding:7px 9px;min-height:36px}header h1{font-size:16px}.staff-sidebar #roleNav{grid-template-columns:minmax(0,1fr)}.staff-section-title strong{font-size:16px}.staff-topbar #logout{font-size:13px}.sidebar-toggle{font-size:13px}.staff-topbar{padding:10px}}
+/* Dark mode applies to both portals, including forms, records, reports and news. */
+@media screen{
+html[data-theme=dark]{color-scheme:dark;--dark-bg:#101d2b;--dark-panel:#172b3e;--dark-raised:#20384d;--dark-border:#3b5268;--dark-text:#edf4ff;--dark-soft:#b9cbe0;--dark-blue:#90baff}
+html[data-theme=dark] body{background:var(--dark-bg);color:var(--dark-text)}
+html[data-theme=dark] header{background:#073b99;color:#fff}
+html[data-theme=dark] :is(.panel,#recordsPanel,#summaryPanel,#managementPanel,#rolePanel,#agedPanel,#creditPanel,#unpaidPanel,.staff-sidebar,.staff-topbar,.branch-map-card,.citizen-main-nav,.news-card){background:var(--dark-panel);border-color:var(--dark-border);box-shadow:none;color:var(--dark-text)}
+html[data-theme=dark] #dashboard{background:transparent;border:0;box-shadow:none}
+html[data-theme=dark] .news-card{border-color:#e8b914}
+html[data-theme=dark] :is(.metric,.scope-option,.activation-form,.excel-readings-box,#loginBrand){background:var(--dark-raised);border-color:var(--dark-border);color:var(--dark-text)}
+html[data-theme=dark] :is(.role-assignment,.unpaid-total,.director-total){background:#382d1a;color:#ffe3ad;border-color:#f68b08}
+html[data-theme=dark] :is(.metric b,.news-card h3,.branch-map-card h3,.staff-section-title strong,.staff-sidebar-brand strong,#loginBrand b,#message,.unpaid-total b){color:var(--dark-blue)}
+html[data-theme=dark] :is(.note,.staff-sidebar-label,.staff-sidebar-brand small,.staff-section-title small,#staffName,small){color:var(--dark-soft)}
+html[data-theme=dark] :is(input,select,textarea),html[data-theme=dark] :is(.aged-grid,.filters,.scope-section,.activation-form,#rolePanel,.citizen-content,.outage-actions) :is(input,select,textarea){background:#122337;color:var(--dark-text);border-color:#5c7590}
+html[data-theme=dark] :is(input,textarea)::placeholder{color:#a5b7ca}
+html[data-theme=dark] #mfa code{background:var(--dark-raised)!important;color:var(--dark-text)}
+html[data-theme=dark] :is(.tablewrap,.scope-fieldset,.scope-section,.staff-sidebar-brand,.branch-map-frame){border-color:var(--dark-border)}
+html[data-theme=dark] :is(th,td,#recordsPanel th,#recordsPanel td,#agedPanel th,#agedPanel td){border-color:var(--dark-border)}
+html[data-theme=dark] th{background:#263d54;color:#cde0ff}html[data-theme=dark] tbody tr:nth-child(even){background:#1a3045}html[data-theme=dark] tbody tr:nth-child(odd){background:var(--dark-panel)}
+html[data-theme=dark] #creditPanel td:last-child{color:#8ee5ad}
+html[data-theme=dark] .manager-nav{background:transparent}
+html[data-theme=dark] :is(.secondary,.role-toolbar button,.aged-grid button,.scope-fieldset legend button,.portal-switch,.outage-tabs button:not(.active),.citizen-main-nav button,.citizen-sub-nav button,.manager-nav button){background:var(--dark-raised);color:var(--dark-blue);border-color:var(--dark-border)}
+html[data-theme=dark] .staff-sidebar #roleNav button{background:transparent;color:var(--dark-text);border-color:transparent}html[data-theme=dark] .staff-sidebar #roleNav button::before{color:var(--dark-blue)}
+html[data-theme=dark] .staff-sidebar #roleNav button:hover{background:var(--dark-raised);border-color:var(--dark-border)}
+html[data-theme=dark] :is(.staff-sidebar #roleNav button.active,.manager-nav button.active,.citizen-main-nav button.active,.citizen-sub-nav button.active){background:#073b99;color:#fff;border-color:#5188e8}html[data-theme=dark] .staff-sidebar #roleNav button.active{border-inline-start-color:#e8b914}html[data-theme=dark] .staff-sidebar #roleNav button.active::before{color:#fff}
+html[data-theme=dark] .citizen-main-nav button.active{box-shadow:inset 0 -3px #e8b914}html[data-theme=dark] .reel-sound{color:#fff}
+}
+@media print{body.manager-pdf #dashboard{display:block!important}body.manager-pdf :is(.staff-sidebar,.staff-topbar,.theme-toggle){display:none!important}body.manager-pdf .staff-workspace{display:block;width:100%}body.manager-pdf .staff-workspace #managerPdf{display:none!important}}
