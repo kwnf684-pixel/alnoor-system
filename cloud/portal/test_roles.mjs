@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {menus,permitted,labelFor} from './roles.js';
 assert.deepEqual(Object.keys(menus),['general_manager','it_admin','district_manager','auditor','collector','media','outages']);
-assert.deepEqual(menus.general_manager.map(x=>x[0]),['home','employees','daily','summary','debt','aged','outages','all','passwords','credit']);
-assert.deepEqual(menus.district_manager.map(x=>x[0]),['home','summary','director','all','aged','outages','tickets','credit']);
-assert.deepEqual(menus.auditor.map(x=>x[0]),['home','register','reading','all','excel']);
-assert.deepEqual(menus.collector.map(x=>x[0]),['collection','history']);
-assert.deepEqual(menus.media.map(x=>x[0]),['home','publish','review']);
+assert.deepEqual(menus.general_manager.map(x=>x[0]),['home','employees','daily','summary','debt','aged','outages','all','credit','tickets','settings']);
+assert.deepEqual(menus.district_manager.map(x=>x[0]),['home','summary','director','all','aged','outages','tickets','credit','settings']);
+assert.deepEqual(menus.auditor.map(x=>x[0]),['home','register','reading','all','excel','importReview','settings']);
+assert.deepEqual(menus.collector.map(x=>x[0]),['home','collection','history','settings']);
+assert.deepEqual(menus.media.map(x=>x[0]),['home','publish','review','settings']);
+assert.deepEqual(menus.outages.map(x=>x[0]),['home','outages','settings']);
 assert.equal(permitted('collector','all'),false);assert.equal(permitted('media','employees'),false);assert.equal(labelFor('it_admin','employees'),'إدارة حسابات الدخول');
 console.log('PASS: V53 role navigation, ordering and UI role boundaries.');

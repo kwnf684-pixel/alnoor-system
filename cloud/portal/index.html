@@ -6,8 +6,8 @@
 <section class="panel hidden" id="mfa"><h2>التحقق الثنائي</h2><p id="mfaHint"></p><button id="enroll" type="button">إعداد تطبيق المصادقة</button><img id="qr" class="hidden" alt="رمز المصادقة"><form id="mfaForm"><label>رمز التحقق<input id="mfaCode" inputmode="numeric" autocomplete="one-time-code" required maxlength="6"></label><button>تحقق</button></form></section>
 <section class="panel hidden" id="dashboard">
   <aside id="staffSidebar" class="staff-sidebar"><div class="staff-sidebar-brand"><img src="/company-logo.jpg" alt="شعار الشركة"><div><strong>النور الثاقب</strong><small>بوابة الموظفين</small></div></div><span class="staff-sidebar-label">أقسام النظام</span><nav id="roleNav" class="manager-nav" aria-label="أقسام النظام"></nav></aside>
-  <div class="staff-workspace"><div class="staff-topbar"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="فتح قائمة الأقسام" aria-controls="staffSidebar" aria-expanded="false">☰ الأقسام</button><div class="staff-section-title"><small>مساحة العمل</small><strong id="staffSectionTitle">الرئيسية</strong></div><span id="staffName"></span><button id="logout" type="button">تسجيل الخروج</button></div>
-  <div class="panel role-toolbar"><div id="roleIdentity"></div><button type="button" disabled title="النسخ الاحتياطي غير متاح لهذا الحساب">تصدير نسخة احتياطية</button><button type="button" disabled title="استيراد النسخة الاحتياطية غير متاح لهذا الحساب">استيراد نسخة احتياطية</button></div>
+  <div class="staff-workspace"><div class="staff-topbar"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="فتح قائمة الأقسام" aria-controls="staffSidebar" aria-expanded="false">☰ الأقسام</button><div class="staff-section-title"><small>مساحة العمل</small><strong id="staffSectionTitle">الرئيسية</strong></div><span id="staffName"></span><button id="logout" class="hidden" type="button">تسجيل الخروج</button></div>
+  <div id="roleIdentity" class="hidden"></div>
   <div id="summaryPanel" class="metrics hidden" aria-live="polite"></div>
   <div id="managementPanel" class="hidden" aria-live="polite"></div>
   <div id="rolePanel" class="hidden" aria-live="polite"></div>
