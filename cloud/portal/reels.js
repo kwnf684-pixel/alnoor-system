@@ -4,7 +4,8 @@ export function mostVisible(entries){
  for(const entry of entries)if(entry.slot.isConnected&&entry.ratio>=0.5&&(!best||entry.ratio>best.ratio))best=entry;
  return best;
 }
-const entries=new Map();let active=null,observer=null,cleanup=null;
+const entries=new Map();let active=null,observer=null,cleanup=null,soundPreferred=true;
+export function setReelSound(video,enabled){soundPreferred=enabled;video.muted=!enabled;if(enabled&&video.paused)void video.play().catch(()=>{});}
 function pause(entry){entry?.video?.pause();}
 function refresh(){
  for(const [slot,entry] of entries)if(!slot.isConnected){pause(entry);observer?.unobserve(slot);entries.delete(slot);}
@@ -18,8 +19,9 @@ async function activate(entry){
  const video=entry.video||await entry.load();
  if(!video||active!==entry||document.hidden||!entry.slot.isConnected)return;
  entry.video=video;
- // Browsers allow muted autoplay; the native controls let viewers enable sound.
- try{await video.play();}catch{/* Manual controls remain available. */}
+ // Prefer audible playback; mobile browsers may require a gesture before audio.
+ video.muted=!soundPreferred;
+ try{await video.play();}catch{if(active!==entry||document.hidden||!entry.slot.isConnected)return;video.muted=true;try{await video.play();}catch{/* Manual controls remain available. */}}
  if(active!==entry||document.hidden||!entry.slot.isConnected)video.pause();
 }
 export function watchReel(slot,load){
