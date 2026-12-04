@@ -1,11 +1,13 @@
+import {signedNewsMedia} from './news-media.js';
+export const NEWS_FIELDS='id,title,body,category,publication_date,media_type,media_path';
 const titles={general_manager:'المدير المفوض',district_manager:'مدير الدائرة',it_admin:'تقنية المعلومات',auditor:'المدقق',collector:'الجابي',media:'الإعلام',outages:'القطوعات'};
 function el(tag,value='',cls=''){const node=document.createElement(tag);node.textContent=value;if(cls)node.className=cls;return node;}
-export function newsCard(news){
+export function newsCard(news,client){
  const article=el('article','','news-card');article.append(el('h3',news.title),el('p',[news.category,news.publication_date].filter(Boolean).join(' — '),'note'),el('p',news.body,'news-body'));
  // Import supports the original local data URLs; do not interpret arbitrary HTML or SVG.
- const data=String(news.media||'');
- if(/^data:image\/(jpeg|png|gif|webp);base64,[A-Za-z0-9+/=\r\n]+$/i.test(data)){const image=el('img');image.src=data;image.alt='صورة المنشور';image.loading='lazy';article.append(image);}
- else if(/^data:video\/(mp4|webm);base64,[A-Za-z0-9+/=\r\n]+$/i.test(data)){const video=el('video');video.src=data;video.controls=true;video.preload='metadata';article.append(video);}
+ const mime=String(news.media_type||'');if(!mime&&!news.media)return article;const isVideo=mime.startsWith('video/')||String(news.media||'').startsWith('data:video/');const trigger=el('button',isVideo?'عرض وتشغيل الفيديو':'عرض الصورة','secondary');trigger.type='button';article.append(trigger);let loading=false,loaded=false,observer;
+ async function load(){if(loading||loaded||!article.isConnected)return;loading=true;trigger.disabled=true;trigger.textContent='جاري تحميل المرفق...';try{let src;if(news.media_path){if(!client)throw Error('تعذر تحميل المرفق');src=await signedNewsMedia(client,news.media_path);}else{let data=news.media;if(!data&&client){const r=await client.from('alnoor_news').select('media').eq('id',news.id).maybeSingle();if(r.error)throw Error('تعذر تحميل المرفق');data=r.data?.media;}if(!/^data:(image\/(jpeg|png|gif|webp)|video\/(mp4|webm));base64,[A-Za-z0-9+/=\r\n]+$/i.test(String(data||'')))throw Error('المرفق غير متاح');src=data;}if(!article.isConnected)return;const media=el(isVideo?'video':'img');if(isVideo){media.controls=true;media.preload='none';media.playsInline=true;}else{media.loading='lazy';media.alt='صورة المنشور';}media.src=src;trigger.replaceWith(media);loaded=true;observer?.disconnect();}catch(e){trigger.textContent='إعادة محاولة تحميل المرفق';trigger.disabled=false;}finally{loading=false;}}
+ trigger.onclick=load;if(!isVideo&&typeof IntersectionObserver==='function'){observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();void load();}},{rootMargin:'80px'});observer.observe(article);}
  return article;
 }
 export async function renderDirectory(client,panel,staff){

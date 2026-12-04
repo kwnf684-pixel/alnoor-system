@@ -2,7 +2,7 @@ import {createClient} from '@supabase/supabase-js';
 import './style.css';
 import companyLogo from '../../alnoor 1.jpg';
 import {SUPABASE_URL,SUPABASE_KEY} from './config.js';
-import {newsCard} from './management.js';
+import {newsCard,NEWS_FIELDS} from './management.js';
 import {normalizeIraqiPhone,citizenPhoneLogin} from './iraqi-phone.js';
 import {tabStorage} from './auth-session.js';
 const storage=tabStorage(),sectionKey='alnoor-citizen-section';
@@ -28,7 +28,7 @@ function accountSearch(content,current){const form=el('form'),name=el('input'),i
  const request=await get(client.from('alnoor_citizen_link_requests').select('id,status').eq('user_id',current.id).eq('account_number',number).limit(1));if(user!==current||!result.isConnected)return;result.replaceChildren(el('h3','نتائج البحث'),el('p',ids.length?'لا توجد نتيجة مطابقة للاسم ورقم الحساب ضمن اشتراكاتك المعتمدة.':'لم يُربط أي اشتراك بحسابك بعد. لا يمكن عرض الفاتورة قبل التأكد من ملكية الاشتراك.','role-assignment'));if(request.length){result.append(el('p',`طلب الربط: ${requestStatus[request[0].status]||'قيد المراجعة'}. رقم الطلب: ${request[0].id}`,'note'));return;}const send=el('button','طلب اعتماد الاشتراك');send.type='button';send.onclick=async()=>{if(user!==current||send.disabled)return;send.disabled=true;try{const r=await client.from('alnoor_citizen_link_requests').insert({account_number:number,subscriber_name:subscriber}).select('id').single();if(r.error)throw Error('تعذر إرسال الطلب أو يوجد طلب سابق.');if(user===current&&result.isConnected)result.replaceChildren(el('h3','نتائج البحث'),el('p','تم إرسال طلب اعتماد الاشتراك. يرجى مراجعة الشركة للتحقق من الملكية. رقم الطلب: '+r.data.id,'role-assignment'));}catch(e){if(user===current&&result.isConnected)result.append(el('p',e.message,'note'));}finally{send.disabled=false;}};result.append(send);
  }catch(e){if(user===current&&result.isConnected)result.replaceChildren(el('p',e.message,'note'));}finally{submit.disabled=false;}};}
 async function open(key){if(!user||!menus.some(x=>x[0]===key))return;storage.setItem(sectionKey,key);const token=++generation;const current=user;const content=el('div');content.append(el('h2',menus.find(x=>x[0]===key)[1]));for(const b of $('citizenNav').children)b.classList.toggle('active',b.dataset.key===key);panel.replaceChildren(el('p','جاري التحميل…','note'));message('');try{
- if(key==='home'){const news=await get(client.from('alnoor_news').select('title,body,category,publication_date,media').eq('published',true).eq('archived',false).order('publication_date',{ascending:false}));if(!news.length)content.append(el('p','لا توجد أخبار منشورة'));for(const x of news)content.append(newsCard(x));}
+ if(key==='home'){const news=await get(client.from('alnoor_news').select(NEWS_FIELDS).eq('published',true).eq('archived',false).order('publication_date',{ascending:false}));if(!news.length)content.append(el('p','لا توجد أخبار منشورة'));for(const x of news)content.append(newsCard(x,client));}
  else if(key==='branches'){const rows=await get(client.from('alnoor_branches').select('name,address,hours,phone').eq('archived',false).order('name'));content.append(table(['الفرع','العنوان','ساعات العمل','الهاتف'],rows.map(x=>[x.name,x.address,x.hours,x.phone])),el('p','الدفع الإلكتروني غير متاح حالياً.','note'));}
  else if(key==='settings'){content.append(el('p','لتغيير بيانات الهوية أو ربط حساب اشتراك جديد، راجع الشركة للتحقق.','note'));}
  else if(key==='search'){accountSearch(content,current);}
