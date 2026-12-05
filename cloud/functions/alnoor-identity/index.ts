@@ -54,8 +54,14 @@ Deno.serve(async(req:Request)=>{
     for(const key of legacy.scope_keys||[]){const match=/^([^:]+):([0-9]+)$/.exec(key);if(!match)return response(409,{error:'invalid_original_scope'},origin);scopes.push({area:match[1],mahala:match[2]});}
     if(['auditor','district_manager'].includes(role)&&!scopes.length)return response(409,{error:'missing_original_scope'},origin);
    }
+   if(body.action==='staff_create'){
+    const permittedAreas:Record<string,string[]>={'زيونة':['710','712','714','716','718'],'الغدير':['704','706'],'شارع فلسطين':['105','506','508','510','720','722','724']};
+    const wanted=body.scope_keys??[];if(!Array.isArray(wanted)||wanted.length>20)return response(400,{error:'invalid_scope'},origin);
+    if(['auditor','district_manager'].includes(role)){for(const key of new Set(wanted)){if(typeof key!=='string')return response(400,{error:'invalid_scope'},origin);const [area,mahala,...extra]=key.split(':');if(extra.length||!permittedAreas[area]?.includes(mahala))return response(400,{error:'invalid_scope'},origin);scopes.push({area,mahala});}if(!scopes.length)return response(400,{error:'missing_scope'},origin);}else if(wanted.length)return response(400,{error:'invalid_scope'},origin);
+    const registry=await admin.from('alnoor_staff_registry').select('staff_login').eq('staff_login',login).maybeSingle();if(registry.error||registry.data)return response(409,{error:'login_not_available'},origin);
+   }
    if(!roles.has(role)||(operator.staff_role==='it_admin'&&role==='it_admin'))return response(403,{error:'role_not_permitted'},origin);
-   if(!/^\d{4,12}$/.test(login)||name.length<3||name.length>160||password.length<12||password.length>128)return response(400,{error:'invalid_input'},origin);
+   if(!/^\d{4,12}$/.test(login)||name.length<3||name.length>160||password.length<12||password.length>128||/^\d+$/.test(password))return response(400,{error:'invalid_input'},origin);
    const email='staff'+login+'@alnoor.example';
    const {data:created,error:createError}=await admin.auth.admin.createUser({email,email_confirm:true,password});
    if(createError||!created.user)return response(409,{error:'login_not_available'},origin);
@@ -66,6 +72,7 @@ Deno.serve(async(req:Request)=>{
     const {error:enableError}=scopeError?{error:scopeError}:await admin.from('staff_members').update({active:true}).eq('user_id',created.user.id);
     if(enableError){await admin.from('staff_mahala_assignments').delete().eq('staff_user_id',created.user.id);await admin.from('staff_members').delete().eq('user_id',created.user.id);await admin.auth.admin.deleteUser(created.user.id);return response(409,{error:'scope_assignment_failed'},origin);}
    }
+   if(body.action==='staff_create'){const reg=await admin.from('alnoor_staff_registry').insert({staff_login:login,full_name:name,staff_role:role,original_active:true,scope_keys:scopes.map(s=>s.area+':'+s.mahala)});if(reg.error){await admin.from('staff_mahala_assignments').delete().eq('staff_user_id',created.user.id);await admin.from('staff_members').delete().eq('user_id',created.user.id);await admin.auth.admin.deleteUser(created.user.id);return response(409,{error:'registry_create_failed'},origin);}}
    return response(201,{ok:true,staff_login:login},origin);
   }
   // Public self-asserted phone ownership cannot activate an electricity account.

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {menus,permitted,labelFor} from './roles.js';
 assert.deepEqual(Object.keys(menus),['general_manager','it_admin','district_manager','auditor','collector','media','outages']);
-assert.deepEqual(menus.general_manager.map(x=>x[0]),['home','employees','daily','summary','debt','aged','outages','all','credit','tickets','settings']);
+assert.deepEqual(menus.general_manager.map(x=>x[0]),['home','employees','daily','summary','billing','debt','aged','outages','all','credit','tickets','settings']);
+assert.deepEqual(menus.it_admin.map(x=>x[0]),['home','employees','createStaff','scopes','branches','settings']);
+assert.equal(permitted('collector','billing'),false);assert.equal(permitted('media','createStaff'),false);
 assert.deepEqual(menus.district_manager.map(x=>x[0]),['home','summary','director','all','aged','outages','tickets','credit','settings']);
 assert.deepEqual(menus.auditor.map(x=>x[0]),['home','register','reading','all','excel','importReview','settings']);
 assert.deepEqual(menus.collector.map(x=>x[0]),['home','collection','history','settings']);

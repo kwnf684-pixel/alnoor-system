@@ -4,3 +4,4 @@ export function normalizeIraqiPhone(value){
  return local?'+964'+local[1]:international?'+964'+international[1]:null;
 }
 export function citizenPhoneLogin(value){const phone=normalizeIraqiPhone(value);return phone?'citizen-'+phone.slice(1)+'@alnoor.example':null;}
+export function citizenSelfLogin(value){const phone=normalizeIraqiPhone(value);return phone?'guest-'+phone.slice(1)+'@alnoor.example':null;}
