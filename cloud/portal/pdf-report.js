@@ -1,0 +1,29 @@
+import {jsPDF} from 'jspdf';
+
+const arabic=/[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/;
+const clean=v=>String(v??'مفقود').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').trim()||'—';
+function base64(bytes){let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);}
+function weight(header){if(header==='ت')return .44;if(/الاسم|المشترك/.test(header)&&!/رقم/.test(header))return 1.8;if(/التسديد.*نص|تسديد \(نص|الوصف|التفاصيل/.test(header))return 1.9;if(/التاريخ|تاريخ|الحساب|رقم|الموقع|المحلة|المنطقة/.test(header))return 1.25;return 1;}
+
+// The PDF is generated entirely on the user's device, with the Arabic font embedded.
+export function createReportPdf(data,fontBuffer,onProgress=()=>{}){
+ if(!Array.isArray(data.headers)||!Array.isArray(data.rows)||data.headers.length===0)throw Error('لا توجد بيانات للتصدير');
+ const headings=['ت',...data.headers.map(clean)],landscape=headings.length>4,wide=headings.length>=9;
+ const doc=new jsPDF({orientation:landscape?'landscape':'portrait',unit:'mm',format:wide?'a3':'a4',compress:true,putOnlyUsedFonts:true});
+ doc.addFileToVFS('Amiri-Regular.ttf',base64(new Uint8Array(fontBuffer)));doc.addFont('Amiri-Regular.ttf','Amiri','normal');doc.setFont('Amiri','normal');
+ const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),M=10,usable=W-M*2,bottom=H-13,lineHeight=4.7,bodySize=10.5,weights=headings.map(weight),weightSum=weights.reduce((a,b)=>a+b,0),widths=weights.map(x=>usable*x/weightSum);
+ let y=0,page=0;const positions=[];let x=W-M;for(const w of widths){x-=w;positions.push(x);}
+ function text(value,x,y,size=bodySize,align='right'){const s=clean(value);doc.setFontSize(size);doc.setR2L(false);doc.text(s,x,y,{align,isInputVisual:false,isInputRtl:arabic.test(s),isOutputVisual:true,isOutputRtl:false,isSymmetricSwapping:true});}
+ function lines(value,width,size=bodySize){doc.setFontSize(size);return clean(value).split(/\r?\n/).flatMap(part=>doc.splitTextToSize(part||' ',Math.max(3,width-3)));}
+ const headerLines=headings.map((h,i)=>lines(h,widths[i],10.5));const headerHeight=Math.max(9,Math.max(...headerLines.map(a=>a.length))*lineHeight+3);
+ function paint(cells,height,header=false,alt=false){doc.setFillColor(...(header?[7,59,153]:alt?[239,244,252]:[255,255,255]));doc.setDrawColor(207,218,233);doc.setLineWidth(.2);doc.rect(M,y,usable,height,'FD');for(let i=0;i<cells.length;i++){const right=positions[i]+widths[i];doc.line(positions[i],y,positions[i],y+height);doc.setTextColor(...(header?[255,255,255]:[20,36,59]));for(let j=0;j<cells[i].length;j++){const v=cells[i][j];if(v)text(v,right-1.5,y+4.5+j*lineHeight,header?10.5:bodySize);}}y+=height;}
+ function newPage(){if(page)doc.addPage(wide?'a3':'a4',landscape?'landscape':'portrait');page++;doc.setTextColor(7,59,153);text('شركة النور الثاقب للكهرباء',W-M,13,15);text(data.title||'تقرير النظام',W-M,21,13);doc.setTextColor(71,85,105);text('عدد السجلات: '+data.rows.length.toLocaleString('en-US'),W-M,28,11);let top=32;if(data.description){for(const part of lines(data.description,usable,10)){text(part,W-M,top,10);top+=lineHeight;}}doc.setDrawColor(232,185,20);doc.setLineWidth(.55);doc.line(M,top,W-M,top);y=top+3;paint(headerLines,headerHeight,true);doc.setTextColor(71,85,105);text('صفحة '+page,M,H-6,10,'left');}
+ newPage();
+ if(!data.rows.length){doc.setTextColor(71,85,105);text('لا توجد نتائج مطابقة',W-M,y+8,12);}
+ for(let idx=0;idx<data.rows.length;idx++){
+   const values=[String(idx+1),...headings.slice(1).map((_,i)=>data.rows[idx]?.[i])];const cells=values.map((v,i)=>lines(v,widths[i]));const max=Math.max(...cells.map(a=>a.length),1);let offset=0;
+   while(offset<max){let available=Math.floor((bottom-y-2.5)/lineHeight);if(available<1){newPage();available=Math.floor((bottom-y-2.5)/lineHeight);if(available<1)throw Error('مساحة صفحة التقرير غير كافية');}const take=Math.min(max-offset,available);const part=cells.map(a=>a.slice(offset,offset+take));paint(part,Math.max(7,take*lineHeight+2.5),false,idx%2===1);offset+=take;if(offset<max)newPage();}
+   if(idx%200===0||idx===data.rows.length-1)onProgress(idx+1,data.rows.length);
+ }
+ return {buffer:doc.output('arraybuffer'),pageCount:page,rowCount:data.rows.length};
+}

@@ -7,7 +7,7 @@ import {SUPABASE_URL} from './config.js';
 
 const root=fileURLToPath(new URL('./dist/',import.meta.url));
 const origin=new URL(SUPABASE_URL).origin,ws=origin.replace(/^https:/,'wss:');
-const types={'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2','.ico':'image/x-icon'};
+const types={'.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2','.ttf':'font/ttf','.ico':'image/x-icon'};
 const index=await readFile(join(root,'index.html'));
 const citizen=await readFile(join(root,'citizen.html'));
 const assets=new Map();for(const name of await readdir(join(root,'assets'))){if(!/^[A-Za-z0-9][A-Za-z0-9._ -]+$/.test(name)||!types[extname(name)])continue;const path=join(root,'assets',name);if((await stat(path)).isFile())assets.set('/assets/'+name,{path,type:types[extname(name)]});}
