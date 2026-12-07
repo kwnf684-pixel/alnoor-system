@@ -4,7 +4,9 @@ assert.deepEqual(Object.keys(menus),['general_manager','it_admin','district_mana
 assert.deepEqual(menus.custom.map(x=>x[0]),['home','settings']);
 assert.equal(permitted('custom','createStaff'),false);
 assert.deepEqual(menus.general_manager.map(x=>x[0]),['home','employees','daily','summary','billing','debt','aged','outages','all','credit','tickets','settings']);
-assert.deepEqual(menus.it_admin.map(x=>x[0]),['home','employees','createStaff','scopes','branches','settings']);
+assert.deepEqual(menus.it_admin.map(x=>x[0]),['home','employees','createStaff','scopes','branches','subscriberReset','settings']);
+assert.equal(permitted('general_manager','subscriberReset'),false);
+assert.equal(permitted('auditor','subscriberReset'),false);
 assert.equal(permitted('collector','billing'),false);assert.equal(permitted('media','createStaff'),false);
 assert.deepEqual(menus.district_manager.map(x=>x[0]),['home','summary','director','all','aged','outages','tickets','credit','settings']);
 assert.deepEqual(menus.auditor.map(x=>x[0]),['home','register','reading','all','excel','importReview','settings']);

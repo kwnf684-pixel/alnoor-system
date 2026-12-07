@@ -72,7 +72,8 @@ begin
  perform pg_advisory_xact_lock(72053001);
  select coalesce(array_agg(s.id),array[]::bigint[]) into ids from public.electricity_subscriptions s left join alnoor_private.auditor_excel_registered r on r.subscription_id=s.id
  where (r.actor_id=actor or exists(select 1 from alnoor_private.registration_events e where e.subscription_id=s.id and e.auditor_id=actor)) and s.created_by=actor and alnoor_private.staff_in_scope(array['auditor'],s.area,s.mahala)
- and not exists(select 1 from public.alnoor_payments p where p.subscription_id=s.id and p.payment_method<>'imported')
+ and not exists(select 1 from public.alnoor_payments p where p.subscription_id=s.id)
+ and not exists(select 1 from public.alnoor_aged_entries z where z.subscription_id=s.id)
  and not exists(select 1 from public.alnoor_readings z where z.subscription_id=s.id and (not z.opening or z.legacy_id<>'registered:'||s.id))
  and not exists(select 1 from public.electricity_meters z where z.subscription_id=s.id and z.created_by is distinct from actor)
  and not exists(select 1 from alnoor_private.monthly_reading_uploads z where z.subscription_id=s.id)
@@ -81,7 +82,7 @@ begin
  and not exists(select 1 from alnoor_private.outage_review_events z where z.subscription_id=s.id)
  and not exists(select 1 from public.alnoor_citizen_tickets z where z.subscription_id=s.id)
  and not exists(select 1 from public.citizen_subscription_links z where z.subscription_id=s.id)
- and not exists(select 1 from public.alnoor_invoices z where z.subscription_id=s.id and z.legacy_id<>'excel:'||s.id);
+ and not exists(select 1 from public.alnoor_invoices z where z.subscription_id=s.id);
  -- Locks stop concurrent FK-dependent writes while this transaction removes rows.
  perform 1 from public.electricity_subscriptions where id=any(ids) for update;
  insert into alnoor_private.auditor_reset_archive(actor_id,source_table,payload)
@@ -97,9 +98,6 @@ begin
  union all select actor,'auditor_excel_registered',to_jsonb(t) from alnoor_private.auditor_excel_registered t where subscription_id=any(ids)
  union all select actor,'auditor_excel_snapshot_rows',to_jsonb(t) from alnoor_private.auditor_excel_snapshot_rows t where actor_id=actor
  union all select actor,'alnoor_auditor_import_review_rows',to_jsonb(t) from public.alnoor_auditor_import_review_rows t where actor_id=actor;
- delete from public.alnoor_aged_entries where subscription_id=any(ids);
- delete from public.alnoor_payments where subscription_id=any(ids) and payment_method='imported';
- delete from public.alnoor_invoices where subscription_id=any(ids) and legacy_id='excel:'||subscription_id;
  delete from public.alnoor_import_details where subscription_id=any(ids);
  delete from public.alnoor_readings where subscription_id=any(ids) and opening and legacy_id='registered:'||subscription_id;
  delete from public.electricity_meters where subscription_id=any(ids) and created_by=actor;
