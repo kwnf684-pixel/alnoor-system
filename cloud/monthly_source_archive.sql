@@ -88,8 +88,9 @@ begin
  select count(*),count(*) filter(where account is null) into total,unknown_rows from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and is_primary;
  select count(*),count(*) filter(where variants>1) into groups,conflicts from (select account,count(distinct (case when serial_idx is null then source_cells else source_cells-serial_idx end)) variants from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and is_primary and account is not null group by account) g;
  insert into alnoor_private.monthly_source_accounts(actor_id,account,existing_subscription_id)
- select actor,g.account,(select min(o.subscription_id) from public.alnoor_account_overview o where o.subscription_number=g.account and alnoor_private.staff_in_scope(array['auditor'],o.area,o.mahala) having count(*)=1)
- from (select distinct account from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and is_primary and account is not null) g
+ with incoming as materialized(select distinct account from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and is_primary and account is not null),
+ scoped as materialized(select o.subscription_number,min(o.subscription_id) sid from public.alnoor_account_overview o join incoming g on g.account=o.subscription_number where alnoor_private.staff_in_scope(array['auditor'],o.area,o.mahala) group by o.subscription_number having count(*)=1)
+ select actor,g.account,s.sid from incoming g left join scoped s on s.subscription_number=g.account
  on conflict(actor_id,account) do nothing;
  insert into alnoor_private.monthly_source_period_accounts(actor_id,account,period,file_sha,source_rows,duplicate_conflict)
  select actor,account,f.period,p_sha,array_agg(row_number order by row_number),count(distinct (case when serial_idx is null then source_cells else source_cells-serial_idx end))>1 from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and is_primary and account is not null group by account
