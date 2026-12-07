@@ -5,7 +5,8 @@ export const menus={
  auditor:[['home','الرئيسية — الأخبار والإرشاد'],['register','تسجيل المشتركين والعدادات'],['reading','اعتماد القراءة الشهرية'],['all','سجل المشتركين والقراءات'],['excel','تحديث قاعدة البيانات من Excel'],['importReview','أعداد المشتركين والبيانات المفقودة']],
  collector:[['home','الرئيسية — الأخبار والإرشاد'],['collection','البحث والتحصيل'],['history','سجلات العمليات']],
  media:[['home','الرئيسية — الأخبار والإرشاد'],['publish','نشر الأخبار والصور والفيديو'],['review','مراجعة وحذف المنشورات']],
- outages:[['home','الرئيسية — الأخبار والإرشاد'],['outages','مسؤول القطوعات — الإحالات اليومية']]
+ outages:[['home','الرئيسية — الأخبار والإرشاد'],['outages','مسؤول القطوعات — الإحالات اليومية']],
+ custom:[['home','الرئيسية — الأخبار والإرشاد']]
 };
 for(const list of Object.values(menus))list.push(['settings','الإعدادات']);
 export function makeMenu(nav,role,onChange){const list=menus[role]||[['home','الرئيسية — الأخبار والإرشاد']];nav.replaceChildren(...list.map(([id,title])=>{const b=document.createElement('button');b.type='button';b.id=id;b.textContent=title;b.dataset.section=id;b.onclick=()=>onChange(id);return b;}));nav.classList.remove('hidden');return list[0][0];}

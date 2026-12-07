@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {menus,permitted,labelFor} from './roles.js';
-assert.deepEqual(Object.keys(menus),['general_manager','it_admin','district_manager','auditor','collector','media','outages']);
+assert.deepEqual(Object.keys(menus),['general_manager','it_admin','district_manager','auditor','collector','media','outages','custom']);
+assert.deepEqual(menus.custom.map(x=>x[0]),['home','settings']);
+assert.equal(permitted('custom','createStaff'),false);
 assert.deepEqual(menus.general_manager.map(x=>x[0]),['home','employees','daily','summary','billing','debt','aged','outages','all','credit','tickets','settings']);
 assert.deepEqual(menus.it_admin.map(x=>x[0]),['home','employees','createStaff','scopes','branches','settings']);
 assert.equal(permitted('collector','billing'),false);assert.equal(permitted('media','createStaff'),false);
