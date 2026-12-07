@@ -4,7 +4,7 @@ import {CURRENT_BUILD,isAvailableRelease,canApplyUpdate,appliedBuild,isCurrentAn
 const current=JSON.parse(readFileSync(new URL('./public/release.json',import.meta.url),'utf8'));
 assert.equal(current.build,CURRENT_BUILD);assert.equal(isAvailableRelease(current),false);
 const published={...current,build:CURRENT_BUILD+1,state:'published',approved:true};
-assert.equal(isCurrentAnnouncement({...published,build:CURRENT_BUILD,announcement:true}),true);assert.equal(isCurrentAnnouncement({...published,announcement:true}),false);assert.equal(isCurrentAnnouncement({...current,announcement:true}),false);
+assert.equal(isCurrentAnnouncement({...published,build:CURRENT_BUILD,announcement:true}),true);assert.equal(isCurrentAnnouncement({...published,announcement:true}),false);assert.equal(isCurrentAnnouncement({...current,state:'candidate',approved:false,announcement:true}),false);
 assert.equal(isAvailableRelease(published),true);assert.equal(isAvailableRelease({...published,approved:false}),false);assert.equal(isAvailableRelease({...published,state:'candidate'}),false);assert.equal(isAvailableRelease({...published,serverCompatibility:'unknown'}),false);assert.equal(isAvailableRelease({...published,build:CURRENT_BUILD}),false);
 assert.equal(canApplyUpdate(),true);for(const key of ['authenticated','dirty','inProgress'])assert.equal(canApplyUpdate({[key]:true}),false);assert.equal(canApplyUpdate({authenticated:true,safeIdle:true}),true);assert.equal(canApplyUpdate({authenticated:true,safeIdle:true,dirty:true}),false);
 assert.equal(appliedBuild(String(CURRENT_BUILD)),true);assert.equal(appliedBuild(String(CURRENT_BUILD+1)),false);assert.equal(appliedBuild(null),false);
