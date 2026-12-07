@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+const dist=new URL('./dist/',import.meta.url);
+const assets=await readdir(new URL('assets/',dist));
+const content=(await Promise.all(assets.filter(x=>x.endsWith('.js')).map(x=>readFile(new URL('assets/'+x,dist),'utf8')))).join('\n');
+for(const route of ['alnoor_citizen_owned_lookup','alnoor_citizen_authorized_link','alnoor_rc2_preview','alnoor_rc2_issue','alnoor_rc2_collect','alnoor_rc2_statements','alnoor_rc2_period'])assert.ok(!content.includes(route),'Unapproved production RPC: '+route);
+for(const route of ['alnoor_current_billing_preview','alnoor_approve_current_bill','alnoor_collect_current_bill','citizen_subscription_links'])assert.ok(content.includes(route),'Missing existing route: '+route);
+const release=JSON.parse(await readFile(new URL('release.json',dist),'utf8'));
+assert.equal(release.version,'2026.12.07-rc3');assert.equal(release.approved,false);
+console.log('PASS: production RC3 uses existing financial and citizen routes; no unapproved link or RC3 finance endpoint; update notification still disabled.');
