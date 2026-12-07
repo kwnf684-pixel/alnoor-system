@@ -22,7 +22,7 @@ console.log('PASS: exact twenty-column statement, reading dates, multiplier, set
 const fixture=XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(fixture,XLSX.utils.aoa_to_sheet([statementHeaders,[1,'17040000201','اختبار','منزل','12345','2','3',100,'2026-10-01',0,'2026-10-31',30,1,'2026-11-01',500,100,600,0],['','17040000201'],[2,'17040000202','اختبار','منزل','12346','2','4',50,'2026-10-01',60,'2026-10-31',30,1,'2026-11-01',500,100,600,'نص']]),'All');
 const intake=prepareDatabaseIntake(parseDatabaseWorkbook(XLSX.write(fixture,{type:'array',bookType:'xlsx'}),true));
-assert.equal(intake.rows.length,2);assert.equal(intake.omitted,1);assert.equal(intake.readingReview,1);
-assert.equal(intake.rows[0].status,'ready');assert.equal(intake.rows[0].later,null);assert.equal(intake.rows[0].sourceValues.later,'0');assert.equal(intake.rows[0].remaining,600);assert.match(intake.rows[0].notes,/مراجعة القراءة/);
-assert.equal(intake.rows[1].status,'ready');assert.equal(intake.rows[1].paid,null);assert.equal(intake.rows[1].gross,null);assert.equal(intake.rows[1].noData,true);assert.equal(intake.rows[1].reviewRequired,true);assert.equal(intake.rows[1].sourceValues.paid,'نص');
-console.log('PASS: duplicate empty rows are omitted and contradictory readings are withheld without changing balances or guessing payments.');
+assert.equal(intake.rows.length,3);
+assert.equal(intake.rows[0].status,'ready');assert.equal(intake.rows[0].later,null);assert.equal(intake.rows[0].sourceValues.later,'0');assert.equal(intake.rows[0].remaining,600);assert.match(intake.rows[0].notes,/لم تعتمد القراءة اللاحقة/);
+assert.equal(intake.rows[1].status,'duplicate_file');assert.equal(intake.rows[2].status,'ambiguous');assert.equal(intake.rows[2].paid,null);assert.equal(intake.rows[2].gross,600);assert.equal(intake.rows[2].noData,false);assert.equal(intake.rows[2].sourceValues.paid,'نص');
+console.log('PASS: previous financial intake retained; contradictory readings withheld; ambiguous payments and duplicates rejected.');

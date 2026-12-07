@@ -1,35 +1,19 @@
-// Keep the source statement intact for review while avoiding duplicate accounts
-// and invalid consumption calculations in the financial register.
+// Restore the previous financial intake: reject unclear settlements and duplicates.
+// Contradictory readings do not invalidate otherwise confirmed financial data.
 export function prepareDatabaseIntake(parsed){
- const groups=new Map();
- for(const row of parsed.rows){
-  const key=/^\d{11}$/.test(row.account)?row.account:`row:${row.row}`;
-  if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);
- }
- const rows=[];let omitted=0,readingReview=0;
- for(const entries of groups.values()){
-  const populated=entries.filter(x=>!x.noData),candidates=populated.length?populated:entries;
-  const row={...candidates[0]};
-  const same=candidates.every(x=>JSON.stringify(x.sourceValues)===JSON.stringify(row.sourceValues));
-  if(candidates.length>1&&!same){rows.push(...entries.map(x=>({...x,status:'duplicate_file'})));continue;}
-  omitted+=entries.length-1;
-  if(row.status==='duplicate_file')row.status='ready';
+ const rows=parsed.rows.map(source=>{
+  const row={...source};
   if(row.status==='invalid_statement'&&Number.isFinite(row.previous)&&Number.isFinite(row.later)&&row.later<row.previous){
-   const original=row.later,notice=`مراجعة القراءة: اللاحقة في المصدر ${original} أقل من السابقة ${row.previous}. لم تعتمد القراءة اللاحقة.`;
+   const notice=`القراءة اللاحقة ${row.later} أقل من السابقة ${row.previous}؛ لم تعتمد القراءة اللاحقة.`;
    row.later=null;row.laterDate=null;row.duration=null;
    row.notes=[notice,row.notes].filter(Boolean).join(' — ').slice(0,500);
    row.missingFields=[...new Set([...(row.missingFields||[]),'later'])];
-   row.status='ready';row.reviewRequired=true;row.reviewReason='invalid_statement';readingReview++;
-  }
-  // Register identity only. No invoice or debt may be inferred from an unclear payment.
-  if(row.status==='ambiguous'&&/^\d{11}$/.test(row.account)){
-   row.reviewRequired=true;row.reviewReason='ambiguous';row.noData=true;
-   row.notes=['مراجعة التسديد: لم تعتمد الأرصدة حتى تصحيح بيانات التسديد.',row.notes].filter(Boolean).join(' — ').slice(0,500);
-   row.missingFields=[...new Set([...(row.missingFields||[]),'paid'])];
-   for(const key of ['gross','paid','remaining','issue','current','prior','credit','previous','later','previousDate','laterDate','duration','multiplier','paymentDate'])row[key]=null;
    row.status='ready';
   }
-  rows.push(row);
- }
- return {...parsed,rows,omitted,readingReview};
+  return row;
+ });
+ const readyCounts=new Map();
+ for(const row of rows)if(row.status==='ready')readyCounts.set(row.account,(readyCounts.get(row.account)||0)+1);
+ for(const row of rows)if(row.status==='ready'&&readyCounts.get(row.account)>1)row.status='duplicate_file';
+ return {...parsed,rows};
 }
