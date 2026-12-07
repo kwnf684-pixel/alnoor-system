@@ -24,7 +24,7 @@ export function createReportPdf(data,fontBuffer,onProgress=()=>{},logoBuffer){
  newPage();
  if(!data.rows.length){doc.setTextColor(71,85,105);text('لا توجد نتائج مطابقة',W-M,y+8,12);}
  for(let idx=0;idx<data.rows.length;idx++){
-   const values=[String(idx+1),...headings.slice(1).map((_,i)=>data.rows[idx]?.[i])];const cells=values.map((v,i)=>lines(v,widths[i]));const max=Math.max(...cells.map(a=>a.length),1);let offset=0;
+   const values=[String(idx+1),...headings.slice(1).map((_,i)=>data.rows[idx]?.[i])];const cells=values.map((v,i)=>data.preserveBlanks===true&&(v==null||v==='')?['']:lines(v,widths[i]));const max=Math.max(...cells.map(a=>a.length),1);let offset=0;
    while(offset<max){let available=Math.floor((bottom-y-2.5)/lineHeight);if(available<1){newPage();available=Math.floor((bottom-y-2.5)/lineHeight);if(available<1)throw Error('مساحة صفحة التقرير غير كافية');}const take=Math.min(max-offset,available);const part=cells.map(a=>a.slice(offset,offset+take));paint(part,Math.max(7,take*lineHeight+2.5),false,idx%2===1);offset+=take;if(offset<max)newPage();}
    if(idx%200===0||idx===data.rows.length-1)onProgress(idx+1,data.rows.length);
  }
