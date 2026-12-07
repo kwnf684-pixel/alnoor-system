@@ -5,6 +5,6 @@ const present=v=>v!==null&&v!==undefined&&!['','-','—','–','مفقود'].inc
 const display=v=>present(v)?String(v):'لا توجد بيانات';
 export function statementCells(row,sequence,status=''){
  const value=key=>['previousDate','laterDate','issue','paymentDate'].includes(key)&&present(row[key])?row[key]:present(row.sourceValues?.[key])?row.sourceValues[key]:row[key];
- const note=[value('notes'),status].filter(present).join(' — ');
+ const note=[row.notes||value('notes'),status].filter(present).join(' — ');
  return [display(present(value('serial'))?value('serial'):sequence),...keys.map(key=>display(value(key))),display(note)];
 }
