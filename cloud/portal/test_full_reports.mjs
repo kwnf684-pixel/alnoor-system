@@ -14,6 +14,6 @@ const zero={account:'17040000001',name:'اختبار',issue:'2026-12-01',gross:0
 assert.equal(isUnregisteredImportRow({status:'registered',missingFields:['later','credit']}),false);
 assert.equal(isUnregisteredImportRow({status:'staged_existing',missingFields:['paid']}),false);
 assert.equal(isUnregisteredImportRow({status:'ok',missingFields:['paid']}),false);
-for(const status of ['missing','invalid_account','invalid_amount','not_in_scope','duplicate_file','formula_cell','ambiguous','conflict'])assert.equal(isUnregisteredImportRow({status}),true);
+for(const status of ['missing','invalid_account','invalid_amount','invalid_statement','not_in_scope','duplicate_file','formula_cell','ambiguous','conflict'])assert.equal(isUnregisteredImportRow({status}),true);
 assert.equal(isUnregisteredImportRow({status:'missing',reviewSaved:true}),false);
 console.log('PASS: untruncated report pages and separate zero/missing spreadsheet rows.');

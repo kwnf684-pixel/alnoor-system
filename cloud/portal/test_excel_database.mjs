@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';import * as XLSX from 'xlsx';import {parseDatabaseWorkbook} from './excel-database-parser.js';
+import {statementHeaders,statementCells} from './auditor-statement-columns.js';
 const values=[['الحساب','الاسم','الكلي','ت الاصدار','المدفوع','المتبقي'],['17040000001','اسم اختباري',1000,'2026-12-01',200,800],['17040000002'],['17040000003','اختبار',200,'2026-12-01','نص',''],['17040000004','اختبار',100,'2026-12-01','',null],['17040000005','اختبار',100,'2026-12-01',20,30]];
 for(const bookType of ['xlsx','xls']){const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet(values),'All');const b=XLSX.write(w,{type:'array',bookType});const res=parseDatabaseWorkbook(b,false);assert.equal(res.rows.length,5);assert.equal(res.rows[0].status,'ready');assert.equal(res.rows[0].remaining,800);assert.equal(res.rows[1].name,'لا توجد بيانات');assert.equal(res.rows[1].noData,true);assert.equal(res.rows[2].status,'ambiguous');assert.equal(res.rows[3].status,'ambiguous');assert.equal(res.rows[4].status,'conflict');assert.equal(parseDatabaseWorkbook(b,true).rows[3].status,'ready');}
 console.log('PASS: XLS/XLSX database preview, no-data rows, blank payment handling and reconciliation.');
@@ -10,3 +11,10 @@ assert.deepEqual(flagged[1].missingFields,['later','credit','paid']);
 assert.deepEqual(flagged[2].missingFields,['credit']);
 assert.equal(flagged[1].status,'ready');
 console.log('PASS: missing later reading, credit and payment cells are distinct from explicit zero.');
+const canonical=XLSX.utils.book_new();
+XLSX.utils.book_append_sheet(canonical,XLSX.utils.aoa_to_sheet([statementHeaders,[1,'17040000104','اختبار','منزل','12345','2','3',100,'2026-10-01',250,'2026-10-31',30,2,'2026-11-01',500,100,600,50,'2026-11-03','ملاحظة تجريبية'],[2,'17040000105']]),'All');
+const statement=parseDatabaseWorkbook(XLSX.write(canonical,{type:'array',bookType:'xlsx'})).rows;
+assert.equal(statementHeaders.length,20);assert.equal(statementCells(statement[0],1).length,20);
+assert.equal(statement[0].status,'ready');assert.equal(statement[0].previous,100);assert.equal(statement[0].later,250);assert.equal(statement[0].previousDate,'2026-10-01');assert.equal(statement[0].laterDate,'2026-10-31');assert.equal(statement[0].duration,30);assert.equal(statement[0].multiplier,2);assert.equal(statement[0].paymentDate,'2026-11-03');assert.equal(statement[0].notes,'ملاحظة تجريبية');assert.equal(statement[1].noData,true);
+assert.equal(statementCells({paid:0},1)[17],'0');
+console.log('PASS: exact twenty-column statement, reading dates, multiplier, settlement date, notes and empty accounts.');
