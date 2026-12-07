@@ -1,4 +1,5 @@
--- RC2 candidate only. Do not apply to production before tariff/activation approval.
+-- RC3 candidate, based on RC2 (neither migration has been applied to production).
+-- Do not apply to production before tariff/activation approval.
 -- The existing invoice/payment/aged-entry ledger remains the only monetary ledger.
 create table alnoor_private.rc2_finance_settings(id boolean primary key default true check(id),enabled boolean not null default false);
 insert into alnoor_private.rc2_finance_settings values(true,false);
@@ -7,11 +8,13 @@ create table alnoor_private.rc2_monthly_statements(
  subscription_id bigint not null references public.electricity_subscriptions(id),month_start date not null references alnoor_private.rc2_finance_periods(month_start),
  invoice_id text not null unique references public.alnoor_invoices(legacy_id),account_snapshot text not null,meter_snapshot text not null,category_snapshot text not null,
  previous_reading numeric(18,3) not null,previous_date date not null,later_reading numeric(18,3) not null,later_date date not null,
+ reading_difference numeric(18,3) generated always as (later_reading-previous_reading) stored,
+ meter_multiplier numeric(12,3) not null check(meter_multiplier between 0.001 and 1000000),multiplier_basis text not null check(multiplier_basis in ('unit','source_invoice','prior_statement')),
  units numeric(18,3) not null check(units>=0),energy_charge numeric(18,2) not null check(energy_charge>=0),other_fees numeric(18,2) not null check(other_fees>=0),
  prior_debt numeric(18,2) not null check(prior_debt>=0),current_charge numeric(18,2) not null check(current_charge=energy_charge+other_fees),
  total_due_at_issue numeric(18,2) not null check(total_due_at_issue=prior_debt+current_charge),credit_applied numeric(18,2) not null check(credit_applied>=0 and credit_applied<=current_charge),
  tariff_version text not null,tariff_snapshot jsonb not null,reader_id uuid not null references auth.users(id),approved_by uuid not null references auth.users(id),approved_at timestamptz not null default now(),
- primary key(subscription_id,month_start),check(later_reading>=previous_reading and units=later_reading-previous_reading),check(previous_date<month_start and later_date>=month_start and later_date<month_start+interval '1 month')
+ primary key(subscription_id,month_start),check(later_reading>=previous_reading and units=(later_reading-previous_reading)*meter_multiplier),check(previous_date<month_start and later_date>=month_start and later_date<month_start+interval '1 month')
 );
 create table alnoor_private.rc2_payment_requests(request_id uuid primary key,invoice_id text not null references alnoor_private.rc2_monthly_statements(invoice_id),receipt_id text not null unique references public.alnoor_payments(legacy_id),amount numeric(18,2) not null check(amount>0),actor_id uuid not null references auth.users(id),recorded_at timestamptz not null default now());
 alter table alnoor_private.rc2_finance_settings enable row level security;
@@ -34,7 +37,7 @@ begin
  u1:=least(p_units,1500);u2:=least(greatest(p_units-1500,0),1500);u3:=least(greatest(p_units-3000,0),1000);u4:=greatest(p_units-4000,0);
  energy:=round(u1*10+u2*35+u3*80+u4*120,2);
  if energy+fee>1000000000000 then return null;end if;
- return jsonb_build_object('version','rc2-2018-proposed','units',p_units,'energy',energy,'fees',fee,'current',energy+fee,'bands',jsonb_build_array(jsonb_build_object('units',u1,'rate',10,'amount',u1*10),jsonb_build_object('units',u2,'rate',35,'amount',u2*35),jsonb_build_object('units',u3,'rate',80,'amount',u3*80),jsonb_build_object('units',u4,'rate',120,'amount',u4*120)));
+ return jsonb_build_object('version','rc3-company-proposed','units',p_units,'energy',energy,'fees',fee,'current',energy+fee,'bands',jsonb_build_array(jsonb_build_object('units',u1,'rate',10,'amount',u1*10),jsonb_build_object('units',u2,'rate',35,'amount',u2*35),jsonb_build_object('units',u3,'rate',80,'amount',u3*80),jsonb_build_object('units',u4,'rate',120,'amount',u4*120)));
 end $$;
 revoke all on function alnoor_private.rc2_tariff(numeric,text) from public,anon,authenticated;
 
@@ -42,7 +45,7 @@ revoke all on function alnoor_private.rc2_tariff(numeric,text) from public,anon,
 -- A missing earlier month, non-unit multiplier or inconsistent ledger does not invent values.
 create function alnoor_private.rc2_quote_internal(p_subscription bigint,p_month date) returns jsonb
 language plpgsql stable security invoker set search_path='' as $$
-declare o public.alnoor_account_overview%rowtype;u alnoor_private.monthly_reading_uploads%rowtype;prev public.alnoor_readings%rowtype;tariff jsonb; current_charge numeric;prior numeric;credit numeric;today date:=(now() at time zone 'Asia/Baghdad')::date;
+declare o public.alnoor_account_overview%rowtype;u alnoor_private.monthly_reading_uploads%rowtype;prev public.alnoor_readings%rowtype;tariff jsonb; current_charge numeric;prior numeric;credit numeric;basis text;difference numeric;actual_units numeric;today date:=(now() at time zone 'Asia/Baghdad')::date;
 begin
  if p_month is null or p_month<>date_trunc('month',p_month)::date or p_month>date_trunc('month',today)::date then return jsonb_build_object('status','invalid_month');end if;
  select * into o from public.alnoor_account_overview where subscription_id=p_subscription;
@@ -53,13 +56,21 @@ begin
  select * into prev from public.alnoor_readings where subscription_id=p_subscription and not opening and reading_date>=p_month-interval '1 month' and reading_date<p_month order by reading_date desc,legacy_id desc limit 1;
  if not found then return jsonb_build_object('status','missing_previous_month');end if;
  if exists(select 1 from public.alnoor_readings r where r.subscription_id=p_subscription and not r.opening and r.reading_date=prev.reading_date and r.reading_value is distinct from prev.reading_value) then return jsonb_build_object('status','ambiguous_previous');end if;
- if u.reading_value<prev.reading_value then return jsonb_build_object('status','lower_reading');end if;
- if o.meter_multiplier is distinct from 1 then return jsonb_build_object('status','multiplier_review');end if;
+ if exists(select 1 from alnoor_private.rc2_monthly_statements s where s.subscription_id=p_subscription and s.month_start=(p_month-interval '1 month')::date and (s.meter_snapshot is distinct from o.meter_reference or s.meter_multiplier is distinct from o.meter_multiplier)) then return jsonb_build_object('status','multiplier_review');end if;
+ if u.reading_value is null or prev.reading_value is null or u.reading_value<0 or prev.reading_value<0 or u.reading_value<prev.reading_value then return jsonb_build_object('status','lower_reading');end if;
+ if o.meter_multiplier is null or o.meter_multiplier not between 0.001 and 1000000 or round(o.meter_multiplier,3)<>o.meter_multiplier then return jsonb_build_object('status','multiplier_review');end if;
+ -- Non-unit factors need evidence that the source readings are unscaled. A
+ -- prior RC3 statement is valid only for the same meter, factor and raw reading.
+ if o.meter_multiplier=1 then basis:='unit';
+ elsif exists(select 1 from alnoor_private.rc2_monthly_statements s where s.subscription_id=p_subscription and s.month_start=(p_month-interval '1 month')::date and s.meter_snapshot=o.meter_reference and s.meter_multiplier=o.meter_multiplier and s.later_reading=prev.reading_value and s.later_date=prev.reading_date) then basis:='prior_statement';
+ elsif exists(select 1 from public.alnoor_import_details d where d.subscription_id=p_subscription and d.source_multiplier=o.meter_multiplier and d.source_later_reading=prev.reading_value and d.source_later_date=prev.reading_date and d.source_previous_reading>=0 and d.source_later_reading>d.source_previous_reading and exists(select 1 from public.alnoor_invoices i where i.subscription_id=p_subscription and i.previous_reading=d.source_previous_reading and i.later_reading=d.source_later_reading and i.units=(d.source_later_reading-d.source_previous_reading)*o.meter_multiplier) and not exists(select 1 from public.alnoor_invoices i where i.subscription_id=p_subscription and i.previous_reading=d.source_previous_reading and i.later_reading=d.source_later_reading and i.units is distinct from (d.source_later_reading-d.source_previous_reading)*o.meter_multiplier)) then basis:='source_invoice';
+ else return jsonb_build_object('status','multiplier_review');end if;
  if o.latest_reading is distinct from prev.reading_value or o.latest_reading_date is distinct from prev.reading_date then return jsonb_build_object('status','baseline_review');end if;
  if o.billed_amount is null or o.paid_amount is null or o.debt_amount is null or o.credit_amount is null or o.debt_amount<0 or o.credit_amount<0 or (o.debt_amount>0 and o.credit_amount>0) or o.billed_amount-o.paid_amount<>o.debt_amount-o.credit_amount then return jsonb_build_object('status','balance_review');end if;
- tariff:=alnoor_private.rc2_tariff(u.reading_value-prev.reading_value,o.category);if tariff is null then return jsonb_build_object('status','category_review');end if;
+ difference:=u.reading_value-prev.reading_value;actual_units:=difference*o.meter_multiplier;
+ tariff:=alnoor_private.rc2_tariff(actual_units,o.category);if tariff is null then return jsonb_build_object('status','category_review');end if;
  current_charge:=(tariff->>'current')::numeric;prior:=o.debt_amount;credit:=least(current_charge,o.credit_amount);
- return tariff||jsonb_build_object('status','ready','subscription_id',p_subscription,'month',p_month,'account',o.subscription_number,'name',o.subscriber_name,'meter',o.meter_reference,'category',o.category,'area',o.area,'mahala',o.mahala,'previous',prev.reading_value,'previous_date',prev.reading_date,'later',u.reading_value,'later_date',u.reading_date,'reader_id',u.auditor_id,'prior_debt',prior,'total',prior+current_charge,'credit_applied',credit,'current_remaining',current_charge-credit,'remaining_at_issue',prior+current_charge-credit);
+ return tariff||jsonb_build_object('status','ready','subscription_id',p_subscription,'month',p_month,'account',o.subscription_number,'name',o.subscriber_name,'meter',o.meter_reference,'category',o.category,'area',o.area,'mahala',o.mahala,'previous',prev.reading_value,'previous_date',prev.reading_date,'later',u.reading_value,'later_date',u.reading_date,'reading_difference',difference,'meter_multiplier',o.meter_multiplier,'multiplier_basis',basis,'reader_id',u.auditor_id,'prior_debt',prior,'total',prior+current_charge,'credit_applied',credit,'current_remaining',current_charge-credit,'remaining_at_issue',prior+current_charge-credit);
 end $$;
 revoke all on function alnoor_private.rc2_quote_internal(bigint,date) from public,anon,authenticated;
 
@@ -82,6 +93,7 @@ declare actor uuid:=auth.uid();
 begin
  if actor is null or not coalesce(alnoor_private.staff_has_role(array['general_manager']),false) then raise exception 'Not authorized';end if;
  if not coalesce((select enabled from alnoor_private.rc2_finance_settings where id),false) or p_month is distinct from date_trunc('month',now() at time zone 'Asia/Baghdad')::date or p_close is null then raise exception 'Period unavailable';end if;
+ if not p_close and coalesce((select current_month_collection_enabled from public.alnoor_operational_settings where id=true),true) then raise exception 'Legacy engine must be disabled first';end if;
  if p_close then update alnoor_private.rc2_finance_periods set state='closed',closed_by=actor,closed_at=now() where month_start=p_month and state='open';return found;end if;
  insert into alnoor_private.rc2_finance_periods(month_start,state,opened_by) values(p_month,'open',actor) on conflict(month_start) do nothing;return found;
 end $$;
@@ -92,6 +104,7 @@ declare actor uuid:=auth.uid();q jsonb;o public.alnoor_account_overview%rowtype;
 begin
  if actor is null or not coalesce(alnoor_private.staff_has_role(array['general_manager']),false) then raise exception 'Not authorized';end if;
  if not coalesce((select enabled from alnoor_private.rc2_finance_settings where id),false) or p_month is distinct from date_trunc('month',today)::date then raise exception 'RC2 billing disabled or period invalid';end if;
+ if coalesce((select current_month_collection_enabled from public.alnoor_operational_settings where id=true),true) then raise exception 'Legacy engine must be disabled first';end if;
  perform 1 from alnoor_private.rc2_finance_periods where month_start=p_month and state='open' for update;if not found then raise exception 'Period not open';end if;
  select * into o from public.alnoor_account_overview where subscription_id=p_subscription for update;if not found then raise exception 'Account unavailable';end if;
  if exists(select 1 from alnoor_private.rc2_monthly_statements where subscription_id=p_subscription and month_start=p_month) then return jsonb_build_object('ok',true,'already',true);end if;
@@ -104,7 +117,7 @@ begin
  insert into public.alnoor_invoices(legacy_id,subscription_id,invoice_number,issue_date,billed_amount,current_amount,fees_amount,prior_debt,source_paid,source_remaining,previous_reading,later_reading,units) values(invoice,p_subscription,'N-'||to_char(p_month,'YYYYMM')||'-'||p_subscription,today,charge,energy,fees,prior,credit,due,(q->>'previous')::numeric,(q->>'later')::numeric,(q->>'units')::numeric);
  insert into public.alnoor_aged_entries(subscription_id,source_id,segment,source_date,debt_date,amount,area,mahala) values(p_subscription,'i:'||invoice,1,today,today,charge,o.area,o.mahala);
  update public.alnoor_account_overview set invoice_count=invoice_count+1,latest_invoice_date=today,earliest_invoice_date=coalesce(earliest_invoice_date,today),latest_reading=(q->>'later')::numeric,latest_reading_date=(q->>'later_date')::date,billed_amount=billed_amount+charge,debt_amount=greatest(billed_amount+charge-paid_amount,0),credit_amount=greatest(paid_amount-billed_amount-charge,0) where subscription_id=p_subscription;
- insert into alnoor_private.rc2_monthly_statements(subscription_id,month_start,invoice_id,account_snapshot,meter_snapshot,category_snapshot,previous_reading,previous_date,later_reading,later_date,units,energy_charge,other_fees,prior_debt,current_charge,total_due_at_issue,credit_applied,tariff_version,tariff_snapshot,reader_id,approved_by) values(p_subscription,p_month,invoice,o.subscription_number,o.meter_reference,o.category,(q->>'previous')::numeric,(q->>'previous_date')::date,(q->>'later')::numeric,(q->>'later_date')::date,(q->>'units')::numeric,energy,fees,prior,charge,prior+charge,credit,q->>'version',q->'bands',(q->>'reader_id')::uuid,actor);
+ insert into alnoor_private.rc2_monthly_statements(subscription_id,month_start,invoice_id,account_snapshot,meter_snapshot,category_snapshot,previous_reading,previous_date,later_reading,later_date,meter_multiplier,multiplier_basis,units,energy_charge,other_fees,prior_debt,current_charge,total_due_at_issue,credit_applied,tariff_version,tariff_snapshot,reader_id,approved_by) values(p_subscription,p_month,invoice,o.subscription_number,o.meter_reference,o.category,(q->>'previous')::numeric,(q->>'previous_date')::date,(q->>'later')::numeric,(q->>'later_date')::date,(q->>'meter_multiplier')::numeric,q->>'multiplier_basis',(q->>'units')::numeric,energy,fees,prior,charge,prior+charge,credit,q->>'version',q->'bands',(q->>'reader_id')::uuid,actor);
  return jsonb_build_object('ok',true,'invoice',invoice,'current',charge,'prior',prior,'total',prior+charge,'remaining',prior+due);
 end $$;
 
@@ -138,7 +151,7 @@ declare result jsonb;actor uuid:=auth.uid();
 begin
  if actor is null then raise exception 'Not authorized';end if;
  if p_month is not null and p_month<>date_trunc('month',p_month)::date then raise exception 'Invalid period';end if;
- with filtered as materialized(select s.subscription_id,s.month_start,s.invoice_id,s.account_snapshot as account,s.meter_snapshot as meter,s.category_snapshot as category,o.subscriber_name as name,o.area,o.mahala,s.previous_reading,s.previous_date,s.later_reading,s.later_date,s.units,s.energy_charge,s.other_fees,s.prior_debt,s.current_charge,s.total_due_at_issue,s.credit_applied,s.tariff_version,s.tariff_snapshot,
+ with filtered as materialized(select s.subscription_id,s.month_start,s.invoice_id,s.account_snapshot as account,s.meter_snapshot as meter,s.category_snapshot as category,o.subscriber_name as name,o.area,o.mahala,s.previous_reading,s.previous_date,s.later_reading,s.later_date,s.reading_difference,s.meter_multiplier,s.multiplier_basis,s.units,s.energy_charge,s.other_fees,s.prior_debt,s.current_charge,s.total_due_at_issue,s.credit_applied,s.tariff_version,s.tariff_snapshot,
  i.source_remaining as current_remaining,coalesce(i.source_paid,0)-s.credit_applied as cash_paid,o.debt_amount as account_debt_now,case when i.source_remaining=0 then 'paid' when i.source_paid>s.credit_applied then 'partial' else 'issued' end as status
  from alnoor_private.rc2_monthly_statements s join public.alnoor_invoices i on i.legacy_id=s.invoice_id join public.alnoor_account_overview o on o.subscription_id=s.subscription_id
  where (p_month is null or s.month_start=p_month) and (p_subscription is null or s.subscription_id=p_subscription) and alnoor_private.can_read_ledger(s.subscription_id)),

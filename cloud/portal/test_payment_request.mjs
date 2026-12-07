@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {pendingPayment,preparePayment,finishPayment,hasPendingPayment} from './payment-request.js';
+const m=new Map(),storage={getItem:k=>m.get(k)||null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k),key:i=>[...m.keys()][i],get length(){return m.size;}};
+const uuid=()=> '00000000-0000-0000-0000-000000000001';
+const p=preparePayment(storage,'test-collector','test-invoice',1500,uuid);
+assert.equal(hasPendingPayment(storage),true);
+assert.deepEqual(pendingPayment(storage,'test-collector','test-invoice'),p);
+assert.deepEqual(preparePayment(storage,'test-collector','test-invoice',2500,()=>{throw Error('duplicate');}),p);
+assert.equal(pendingPayment(storage,'other-collector','test-invoice'),null);
+finishPayment(storage,'test-collector','test-invoice','wrong-key');
+assert.equal(hasPendingPayment(storage),true);
+finishPayment(storage,'test-collector','test-invoice',p.key);
+assert.equal(hasPendingPayment(storage),false);
+console.log('PASS: pending payment survives reload, is actor-scoped and cannot be replaced by a retry.');

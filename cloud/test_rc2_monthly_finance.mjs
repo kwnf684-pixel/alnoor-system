@@ -6,7 +6,7 @@ let server,db;
 if(process.argv.includes('--native')){
  const {default:EmbeddedPostgres}=await import('embedded-postgres').catch(()=>import('../../pg-concurrency/node_modules/embedded-postgres/dist/index.js'));
  const dir=await mkdtemp(fileURLToPath(new URL('../../pg-concurrency/rc2-fixture-',import.meta.url)));
- server=new EmbeddedPostgres({databaseDir:dir,user:'postgres',password:randomBytes(24).toString('hex'),port:55433,persistent:true,autoRehydrateSymlinks:true,initdbFlags:['--encoding=UTF8','--locale=C'],postgresFlags:['-c','listen_addresses=127.0.0.1']});
+ server=new EmbeddedPostgres({databaseDir:dir,user:'postgres',password:randomBytes(24).toString('hex'),port:Number(process.env.RC3_TEST_PORT||55434),persistent:true,autoRehydrateSymlinks:true,initdbFlags:['--encoding=UTF8','--locale=C'],postgresFlags:['-c','listen_addresses=127.0.0.1']});
  await server.initialise();await server.start();const client=server.getPgClient();await client.connect();db={query:(...args)=>client.query(...args),exec:sql=>client.query(sql),close:async()=>{await client.end();await server.stop();}};
 }else{const {PGlite}=await import('@electric-sql/pglite').catch(()=>import('../../pg-validation/node_modules/@electric-sql/pglite/dist/index.js'));db=new PGlite();}
 const manager='00000000-0000-0000-0000-000000000001',auditor='00000000-0000-0000-0000-000000000002',collector='00000000-0000-0000-0000-000000000003',citizen='00000000-0000-0000-0000-000000000004',other='00000000-0000-0000-0000-000000000005';
@@ -15,13 +15,16 @@ try{
  create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
  create table auth.users(id uuid primary key);insert into auth.users values('${manager}'),('${auditor}'),('${collector}'),('${citizen}'),('${other}');
  create table public.staff_members(user_id uuid primary key,staff_role text,staff_login text,active boolean);insert into public.staff_members values('${manager}','general_manager','TEST-M',true),('${auditor}','auditor','TEST-A',true),('${collector}','collector','TEST-C',true);
+ create table public.alnoor_operational_settings(id boolean primary key,current_month_collection_enabled boolean);insert into public.alnoor_operational_settings values(true,false);
  create function alnoor_private.staff_has_role(roles text[]) returns boolean language sql stable security definer as $$select exists(select 1 from public.staff_members where user_id=auth.uid() and staff_role=any(roles) and active)$$;
  create function alnoor_private.staff_in_scope(roles text[],a text,m text) returns boolean language sql stable security definer as $$select alnoor_private.staff_has_role(roles) and a='TEST'$$;
- create function alnoor_private.can_read_ledger(s bigint) returns boolean language sql stable as $$select alnoor_private.staff_has_role(array['general_manager','auditor','collector']) or (auth.uid()='${citizen}'::uuid and s=1)$$;
  create table public.electricity_subscriptions(id bigint primary key);insert into public.electricity_subscriptions select generate_series(1,9);
+ create table public.citizen_subscription_links(subscription_id bigint primary key references public.electricity_subscriptions(id),user_id uuid not null references auth.users(id));insert into public.citizen_subscription_links values(1,'${citizen}');
+ create function alnoor_private.can_read_ledger(s bigint) returns boolean language sql stable security definer as $$select alnoor_private.staff_has_role(array['general_manager','auditor','collector']) or exists(select 1 from public.citizen_subscription_links where subscription_id=s and user_id=auth.uid())$$;
  create table public.alnoor_account_overview(subscription_id bigint primary key,subscription_number text,subscriber_name text,meter_reference text,category text,area text,mahala text,data_status text,meter_multiplier numeric,latest_reading numeric,latest_reading_date date,invoice_count int,latest_invoice_date date,earliest_invoice_date date,billed_amount numeric(18,2),paid_amount numeric(18,2),debt_amount numeric(18,2),credit_amount numeric(18,2));
  create table public.alnoor_readings(legacy_id text primary key,subscription_id bigint,reading_date date,reading_value numeric,opening boolean);
  create table public.alnoor_invoices(legacy_id text primary key,subscription_id bigint,invoice_number text,issue_date date,billed_amount numeric(18,2),current_amount numeric(18,2),fees_amount numeric(18,2),prior_debt numeric(18,2),source_paid numeric(18,2),source_remaining numeric(18,2),previous_reading numeric,later_reading numeric,units numeric);
+ create table public.alnoor_import_details(subscription_id bigint primary key,source_previous_reading numeric,source_later_reading numeric,source_later_date date,source_multiplier numeric);
  create table public.alnoor_payments(legacy_id text primary key,subscription_id bigint,payment_date date,amount numeric(18,2),payment_method text,receipt_number text,collector_login text,allocated_invoice_id text references public.alnoor_invoices(legacy_id));create unique index alnoor_current_invoice_one_cash on public.alnoor_payments(allocated_invoice_id) where allocated_invoice_id is not null;
  create table public.alnoor_aged_entries(subscription_id bigint,source_id text,segment int,source_date date,debt_date date,amount numeric(18,2),area text,mahala text,allocated_to text,primary key(source_id,segment));
  create table alnoor_private.monthly_reading_uploads(subscription_id bigint,reading_month date,reading_date date,reading_value numeric,auditor_id uuid,primary key(subscription_id,reading_month));
@@ -33,7 +36,18 @@ try{
  insert into public.alnoor_aged_entries values(1,'i:legacy-invoice',1,date_trunc('month',now() at time zone 'Asia/Baghdad')::date-1,date_trunc('month',now() at time zone 'Asia/Baghdad')::date-1,10000,'TEST','0',null);
  insert into public.alnoor_payments values('legacy-credit',2,date_trunc('month',now() at time zone 'Asia/Baghdad')::date-1,2000,'imported','L',null,null);
  insert into alnoor_private.monthly_reading_uploads select x,date_trunc('month',now() at time zone 'Asia/Baghdad')::date,date_trunc('month',now() at time zone 'Asia/Baghdad')::date,case when x=9 then 9999 when x=5 then 10000 else 11500 end,'${auditor}' from generate_series(1,9) x;`);
+ if(process.argv.includes('--scale')){
+  await db.exec(`insert into public.electricity_subscriptions select generate_series(10,14898);
+  insert into public.alnoor_account_overview select x,'TEST-'||x,'Synthetic '||x,'M-'||x,'منزلي','TEST','0','complete',case when x between 10 and 151 then 40 else 1 end,100,date_trunc('month',now())::date-1,1,date_trunc('month',now())::date-1,date_trunc('month',now())::date-1,x*100,x*10,x*90,0 from generate_series(10,14898) x;
+  insert into public.alnoor_readings select 'scale-r:'||x,x,date_trunc('month',now())::date-1,100,false from generate_series(10,14898) x;
+  insert into public.alnoor_invoices(legacy_id,subscription_id,invoice_number,issue_date,billed_amount,source_paid,source_remaining) select 'scale-i:'||x,x,'TEST-I'||x,date_trunc('month',now())::date-1,x*100,x*10,x*90 from generate_series(10,14898) x;
+  insert into public.alnoor_payments(legacy_id,subscription_id,payment_date,amount,payment_method,receipt_number,collector_login) select 'scale-p:'||x,x,date_trunc('month',now())::date-1,x*10,'cash','TEST-P'||x,'TEST-C' from generate_series(10,14898) x;`);
+ }
+ const fingerprints=async()=>{const results={};for(const [table,key] of [['electricity_subscriptions','id'],['alnoor_account_overview','subscription_id'],['alnoor_readings','legacy_id'],['alnoor_invoices','legacy_id'],['alnoor_payments','legacy_id'],['alnoor_aged_entries','source_id,segment'],['staff_members','user_id'],['alnoor_import_details','subscription_id'],['citizen_subscription_links','subscription_id']]){results[table]=(await db.query(`select count(*)::int n,md5(coalesce(string_agg(to_jsonb(o)::text,'|' order by ${key}),'')) h from public.${table} o`)).rows[0];}return results;};
+ const before=await fingerprints();
  await db.exec(await readFile(new URL('./rc2_monthly_finance.sql',import.meta.url),'utf8'));
+ assert.deepEqual(await fingerprints(),before);
+ if(process.argv.includes('--scale'))console.log('PASS: migration comparison, 14,898 synthetic accounts, per-row fingerprints unchanged in 9 tables including citizen links.');
  const month=(await db.query("select date_trunc('month',now() at time zone 'Asia/Baghdad')::date::text as m")).rows[0].m;
  const q=async(sql,args=[])=> (await db.query(sql,args)).rows[0];
  const user=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);await db.exec('set role authenticated');};
@@ -43,12 +57,21 @@ try{
  for(const [units,energy] of boundaries)for(const [category,fee] of [['منزلي',3000],['تجاري',10000],['معامل',25000],['حكومي',25000],['صناعي',25000]]){const t=(await q('select alnoor_private.rc2_tariff($1,$2) t',[units,category])).t;assert.equal(t.energy,energy);assert.equal(t.fees,fee);assert.equal(t.current,energy+fee);}
  assert.equal((await q("select alnoor_private.rc2_tariff(-1,'منزلي') t")).t,null);
  assert.equal((await quote(6)).status,'missing_previous_month');assert.equal((await quote(7)).status,'multiplier_review');assert.equal((await quote(8)).status,'category_review');assert.equal((await quote(9)).status,'lower_reading');assert.equal((await quote(5)).units,0);
+ // Isolated verified source evidence, not a claim about any real meter.
+ await db.exec("insert into public.alnoor_import_details values(7,9000,10000,date_trunc('month',now() at time zone 'Asia/Baghdad')::date-1,2);insert into public.alnoor_invoices(legacy_id,subscription_id,invoice_number,issue_date,billed_amount,source_paid,source_remaining,previous_reading,later_reading,units) values('legacy-factor',7,'TEST-7',date_trunc('month',now() at time zone 'Asia/Baghdad')::date-1,0,0,0,9000,10000,2000)");
+ const fact=await quote(7);assert.equal(fact.status,'ready');assert.equal(fact.reading_difference,1500);assert.equal(fact.meter_multiplier,2);assert.equal(fact.units,3000);assert.equal(fact.energy,67500);assert.equal(fact.multiplier_basis,'source_invoice');
+ await db.exec("update public.alnoor_account_overview set meter_multiplier=0 where subscription_id=7");assert.equal((await quote(7)).status,'multiplier_review');await db.exec("update public.alnoor_account_overview set meter_multiplier=2 where subscription_id=7");
  const issue=async(id,reading)=> (await q('select public.alnoor_rc2_issue($1,$2::date,$3) result',[id,month,reading])).result;
  await user(manager);await assert.rejects(issue(1,11500));await db.exec('reset role');await db.exec('update alnoor_private.rc2_finance_settings set enabled=true');
+ await db.exec('update public.alnoor_operational_settings set current_month_collection_enabled=true');await user(manager);await assert.rejects(issue(1,11500));await db.exec('reset role');await db.exec('update public.alnoor_operational_settings set current_month_collection_enabled=false');
  await user(manager);assert.equal((await q('select public.alnoor_rc2_period($1::date,false) ok',[month])).ok,true);await assert.rejects(issue(1,11501));
  const opened=await issue(1,11500);assert.equal(opened.prior,10000);assert.equal(opened.current,18000);assert.equal(opened.total,28000);assert.equal((await issue(1,11500)).already,true);
  const commercial=await issue(2,11500);assert.equal(commercial.current,25000);assert.equal(commercial.remaining,23000);
- for(const id of [3,4,5])assert.equal((await issue(id,id===5?10000:11500)).ok,true);
+ for(const id of [3,4])assert.equal((await issue(id,11500)).ok,true);
+ if(server){const first=server.getPgClient(),second=server.getPgClient();await Promise.all([first.connect(),second.connect()]);try{for(const c of [first,second]){await c.query("select set_config('request.jwt.claim.sub',$1,false)",[manager]);await c.query('set role authenticated');}const bill=c=>c.query('select public.alnoor_rc2_issue($1,$2::date,$3) result',[5,month,10000]).then(r=>r.rows[0].result);await first.query('begin');assert.equal((await bill(first)).ok,true);const pending=bill(second);await new Promise(resolve=>setTimeout(resolve,100));await first.query('commit');assert.equal((await pending).already,true);await db.exec('reset role');assert.equal(Number((await q('select count(*) n from alnoor_private.rc2_monthly_statements where subscription_id=5')).n),1);await user(manager);console.log('PASS: native concurrent invoice issuance creates one invoice.');}finally{await first.end();await second.end();}}else assert.equal((await issue(5,10000)).ok,true);
+ assert.equal((await issue(7,11500)).current,70500);
+ await db.exec('reset role');const snap=await q('select to_jsonb(s) s from alnoor_private.rc2_monthly_statements s where subscription_id=7');assert.equal(snap.s.meter_multiplier,2);assert.equal(snap.s.reading_difference,1500);assert.equal(snap.s.units,3000);
+ await user(manager);
  await assert.rejects(db.exec("update public.alnoor_invoices set billed_amount=1"));
  await user(citizen);await assert.rejects(issue(1,11500));await assert.rejects(db.exec("update public.alnoor_invoices set billed_amount=1"));assert.equal((await q('select public.alnoor_rc2_statements(null,null,1) result')).result.count,1);
  await user(other);assert.equal((await q('select public.alnoor_rc2_statements(null,null,1) result')).result.count,0);
