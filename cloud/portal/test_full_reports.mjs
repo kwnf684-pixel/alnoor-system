@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 import {fetchAllReportPages} from './manager-tools.js';
-import {classifyImportRow} from './import-review.js';
+import {classifyImportRow,isUnregisteredImportRow} from './import-review.js';
 import {parseDatabaseWorkbook} from './excel-database-parser.js';
 const records=Array.from({length:733},(_,i)=>i+1),client={rpc:async(n,args)=>({data:{count:records.length,pages:8,page:args.p_page,rows:records.slice((args.p_page-1)*100,args.p_page*100)}})};
 assert.deepEqual(await fetchAllReportPages(client,'test',{p_area:'test'}),records);
@@ -11,4 +11,9 @@ let cancelled=false;await assert.rejects(fetchAllReportPages(snapshot,'alnoor_ag
 const bad={rpc:async(n,args)=>({data:{count:2,pages:2,page:args.p_page,rows:[1,2]}})};await assert.rejects(fetchAllReportPages(bad,'test',{}));
 const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([['رقم المقياس'],['123456789']]),'All');const parsed=parseDatabaseWorkbook(XLSX.write(w,{type:'array',bookType:'xlsx'}));assert.equal(parsed.rows[0].meter,'123456789');assert.equal(classifyImportRow(parsed.rows[0]),'missing');
 const zero={account:'17040000001',name:'اختبار',issue:'2026-12-01',gross:0,paid:0,remaining:0};assert.equal(classifyImportRow(zero),'zero');assert.equal(classifyImportRow({...zero,paid:null}),'missing');assert.equal(classifyImportRow({...zero,gross:25,paid:0,remaining:25}),null);
+assert.equal(isUnregisteredImportRow({status:'registered',missingFields:['later','credit']}),false);
+assert.equal(isUnregisteredImportRow({status:'staged_existing',missingFields:['paid']}),false);
+assert.equal(isUnregisteredImportRow({status:'ok',missingFields:['paid']}),false);
+for(const status of ['missing','invalid_account','invalid_amount','not_in_scope','duplicate_file','formula_cell','ambiguous','conflict'])assert.equal(isUnregisteredImportRow({status}),true);
+assert.equal(isUnregisteredImportRow({status:'missing',reviewSaved:true}),false);
 console.log('PASS: untruncated report pages and separate zero/missing spreadsheet rows.');
