@@ -14,11 +14,12 @@ const text=c=>c&&!blank(c.v)?String(c.v):null;
 const financial=['prior','current','gross','paid'];
 const required=['name','meter','category','previous','previousDate','later','laterDate','multiplier','current','prior','gross','paid'];
 export async function sourceHash(buffer){const bytes=buffer instanceof ArrayBuffer?buffer:buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength);return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');}
+export async function monthlySourceHash(parsed){const bytes=new TextEncoder().encode(JSON.stringify({headers:parsed.sheets[0].headers,headerRow:parsed.sheets[0].headerRow,rows:parsed.rows.map(r=>[r.row,r.raw])}));return sourceHash(bytes);}
 export function parseMonthlySource(buffer,month,name=''){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('اختر الشهر والسنة');
- const wb=XLSX.read(buffer,{type:'array',cellFormula:true,cellText:true,cellNF:true,cellDates:false});const epoch=wb.Workbook?.WBProps?.date1904===true;
- const primary=wb.SheetNames.find(n=>n.toLowerCase()==='all');if(!primary)throw Error('ورقة All غير موجودة. لا يمكن اعتماد ورقة أخرى تلقائياً.');
- const sheets=[],rows=[];for(const sheet of wb.SheetNames){const ws=wb.Sheets[sheet];if(!ws?.['!ref'])continue;const range=XLSX.utils.decode_range(ws['!ref']);if(range.e.c-range.s.c>200||range.e.r-range.s.r>1000000)throw Error('أبعاد الورقة تحتاج مراجعة');
+ const index=XLSX.read(buffer,{type:'array',bookSheets:true});const found=index.SheetNames.filter(n=>n.toLowerCase()==='all');if(found.length!==1)throw Error('ورقة All غير موجودة أو غير فريدة. لا يمكن اعتماد أي ورقة أخرى.');
+ const primary=found[0],wb=XLSX.read(buffer,{type:'array',sheets:[primary],cellFormula:true,cellText:true,cellNF:true,cellDates:false});const epoch=wb.Workbook?.WBProps?.date1904===true;
+ const sheets=[],rows=[];for(const sheet of [primary]){const ws=wb.Sheets[sheet];if(!ws?.['!ref'])throw Error('ورقة All خالية.');const range=XLSX.utils.decode_range(ws['!ref']);if(range.e.c-range.s.c>200||range.e.r-range.s.r>1000000)throw Error('أبعاد الورقة تحتاج مراجعة');
   const headers=Array.from({length:range.e.c-range.s.c+1},(_,j)=>snapshot(cell(ws,range.s.r,range.s.c+j)));const primarySheet=sheet===primary;
   if(primarySheet&&monthlyHeaders.some((h,i)=>norm(headers[i]?.v)!==norm(h)))throw Error('ترتيب أعمدة All غير مطابق للأعمدة العشرين المعتمدة.');
   sheets.push({sheet,primary:primarySheet,headerRow:range.s.r+1,headers,count:range.e.r-range.s.r});
@@ -45,6 +46,7 @@ export function parseMonthlySource(buffer,month,name=''){
  return assembleMonthlySource({month,name,primary,sheets,rows});
 }
 export function assembleMonthlySource({month,name,primary,sheets,rows}){
+ if(sheets.length!==1||sheets[0].sheet.toLowerCase()!=='all'||sheets[0].sheet!==primary||rows.some(r=>!r.primary||r.sheet!==primary))throw Error('يُسمح بورقة All فقط.');
  const primaryRows=rows.filter(r=>r.primary),groups=new Map();for(const r of primaryRows)if(r.account){if(!groups.has(r.account))groups.set(r.account,[]);groups.get(r.account).push(r);}
  const canonical=[];for(const [account,group] of groups){const signature=r=>JSON.stringify(r.raw.slice(1));const conflict=group.some(r=>signature(r)!==signature(group[0]));if(group.length>1)for(const r of group)r.issues=[...new Set([...r.issues,conflict?'duplicate_conflict':'duplicate_identical'])];canonical.push({account,month,sourceRows:group.map(r=>r.row),record:conflict?null:group[0].fields,issues:[...new Set(group.flatMap(r=>r.issues))]});}
  const summary={month,name,rows:primaryRows.length,unique:groups.size,duplicates:primaryRows.filter(r=>r.account).length-groups.size,unmatched:primaryRows.filter(r=>!r.account).length,incomplete:canonical.filter(c=>c.issues.includes('incomplete')).length,conflicts:canonical.filter(c=>c.issues.includes('duplicate_conflict')).length,financialConflicts:primaryRows.filter(r=>r.issues.includes('financial_total_conflict')).length,notes:primaryRows.reduce((n,r)=>n+r.notes.length,0),attachments:rows.reduce((n,r)=>n+r.raw.filter(x=>x?.link).length,0),auxiliaryRows:rows.length-primaryRows.length};

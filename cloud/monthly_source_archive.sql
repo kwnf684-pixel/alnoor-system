@@ -34,7 +34,7 @@ language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid();f alnoor_private.monthly_source_files%rowtype;spec jsonb;
 begin
  if actor is null or not coalesce(alnoor_private.staff_has_role(array['auditor']),false) then raise exception 'Not authorized';end if;
- if p_sha is null or p_sha!~'^[0-9a-f]{64}$' or p_period is null or extract(day from p_period)<>1 or p_name is null or char_length(p_name)>255 or jsonb_typeof(p_sheets) is distinct from 'array' or jsonb_array_length(p_sheets) not between 1 and 25 then raise exception 'Invalid file';end if;
+ if p_sha is null or p_sha!~'^[0-9a-f]{64}$' or p_period is null or extract(day from p_period)<>1 or p_name is null or char_length(p_name)>255 or jsonb_typeof(p_sheets) is distinct from 'array' or jsonb_array_length(p_sheets)<>1 then raise exception 'Only All is accepted';end if;
  if (select count(*) from jsonb_array_elements(p_sheets) s where s->>'primary'='true' and lower(s->>'sheet')='all')<>1 or (select count(distinct s->>'sheet') from jsonb_array_elements(p_sheets) s)<>jsonb_array_length(p_sheets) then raise exception 'Invalid sheets';end if;
  for spec in select value from jsonb_array_elements(p_sheets) loop
   if not coalesce(jsonb_typeof(spec->'headers')='array' and (spec->>'count')::int between 0 and 1000000 and (spec->>'headerRow')::int between 1 and 100 and char_length(spec->>'sheet') between 1 and 100,false) then raise exception 'Invalid sheet';end if;
