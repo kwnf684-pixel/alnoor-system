@@ -19,14 +19,17 @@ Deno.serve(async(req:Request)=>{if(req.headers.get('origin')&&req.headers.get('o
   if(b.phrase!=='حذف جميع المشتركين'||!password||password.length>256||!b.expected||typeof b.expected!=='object'||Array.isArray(b.expected))return reply(400,{error:'invalid_confirmation'});
   const full=b.action==='subscriber_reset_full';
   if(full&&b.financial_phrase!=='حذف السجلات المالية')return reply(400,{error:'invalid_financial_confirmation'});
+  const backupMode=b.backup_mode;
+  if(full&&!['backup','test_without_backup'].includes(backupMode))return reply(400,{error:'invalid_confirmation'});
   if(!verified.data.user.email)return reply(403,{error:'not_authorized'});
   const verifier=createClient(Deno.env.get('SUPABASE_URL')!,publishable,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
   const check=await verifier.auth.signInWithPassword({email:verified.data.user.email,password});
   if(check.error||!check.data.session||check.data.user?.id!==operator)return reply(403,{error:'password_not_verified'});
   const closed=await verifier.auth.signOut({scope:'local'});
   if(closed.error)return reply(409,{error:'reauthentication_failed'});
-  const r=await admin.rpc(full?'alnoor_it_subscriber_reset_full':'alnoor_it_subscriber_reset_confirm',{p_actor:operator,p_expected:b.expected,p_phrase:b.phrase,...(full?{p_financial_phrase:b.financial_phrase}:{})});
-  return r.error?reply(409,{error:'reset_blocked_or_preview_changed'}):reply(200,{ok:true,data:r.data});
+  const r=await admin.rpc(full?'alnoor_it_subscriber_reset_full_v2':'alnoor_it_subscriber_reset_confirm',{p_actor:operator,p_expected:b.expected,p_phrase:b.phrase,...(full?{p_financial_phrase:b.financial_phrase,p_backup_mode:backupMode}:{})});
+  if(r.error){const code=String(r.error.code||'');const error=r.error.message==='Preview changed'?'preview_changed':r.error.message==='Financial data protected'||r.error.message==='Existing outage operations protected'?'financial_protected':code==='57014'||code==='55P03'?'reset_timeout':code==='23503'?'related_records_blocked':'reset_database_error';return reply(409,{error,code});}
+  return reply(200,{ok:true,data:r.data});
  }
  if(b.action==='create_role_profile'){const name=String(b.name??'').trim(),base_role=String(b.base_role??'');if(name.length<2||name.length>100||!['district_manager','auditor','collector','media','outages','custom'].includes(base_role))return reply(400,{error:'invalid_input'});const r=await admin.from('alnoor_staff_role_profiles').insert({name,base_role}).select('id,name,base_role').single();return r.error?reply(409,{error:'profile_create_failed'}):reply(201,{ok:true,profile:r.data});}
  if(!/^\d{4,12}$/.test(login)||!['set_active','reset_password','update_staff'].includes(b.action))return reply(400,{error:'invalid_input'});
