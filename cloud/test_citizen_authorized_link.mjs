@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const {PGlite}=await import('@electric-sql/pglite').catch(()=>import('../../pg-validation/node_modules/@electric-sql/pglite/dist/index.js'));
+const db=new PGlite();
+const a='00000000-0000-0000-0000-000000000001',b='00000000-0000-0000-0000-000000000002';
+try{
+ await db.exec(`create role anon nologin;create role authenticated nologin;create schema auth;create schema alnoor_private;grant usage on schema auth,alnoor_private to authenticated;
+ create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+ create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+ create table auth.users(id uuid primary key);insert into auth.users values('${a}'),('${b}');
+ create table public.electricity_subscriptions(id bigint primary key);insert into public.electricity_subscriptions values(1),(2);
+ create table public.citizen_subscription_links(subscription_id bigint primary key,user_id uuid not null);
+ create table public.alnoor_account_overview(subscription_id bigint primary key,subscriber_name text,subscription_number text,meter_reference text,area text,mahala text,debt_amount numeric,credit_amount numeric);
+ create table public.alnoor_invoices(id bigint primary key,subscription_id bigint not null,amount numeric);
+ alter table public.citizen_subscription_links enable row level security;alter table public.alnoor_account_overview enable row level security;alter table public.alnoor_invoices enable row level security;
+ grant select on public.citizen_subscription_links,public.alnoor_account_overview,public.alnoor_invoices to authenticated;
+ create policy user_link on public.citizen_subscription_links for select to authenticated using(user_id=auth.uid());
+ create policy user_overview on public.alnoor_account_overview for select to authenticated using(subscription_id in(select subscription_id from public.citizen_subscription_links where user_id=auth.uid()));
+ create policy user_invoice on public.alnoor_invoices for select to authenticated using(subscription_id in(select subscription_id from public.citizen_subscription_links where user_id=auth.uid()));
+ insert into public.alnoor_account_overview values(1,'مشترك وهمي','00000000001','TEST-M1','منطقة وهمية','0',12000,0),(2,'مشترك وهمي ثان','00000000002','TEST-M2','منطقة وهمية','0',8000,0);
+ insert into public.alnoor_invoices values(1,1,12000),(2,2,8000);`);
+ for(const file of ['citizen_owned_lookup.sql','citizen_authorized_link.sql'])await db.exec(await readFile(new URL('./'+file,import.meta.url),'utf8'));
+ const user=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",[id,JSON.stringify({app_metadata:{registration_mode:'self_service'}})]);await db.exec('set role authenticated');};
+ const link=async(n='مشترك وهمي',acc='00000000001',m='TEST-M1')=>(await db.query('select public.alnoor_citizen_authorized_link($1,$2,$3) result',[n,acc,m])).rows[0].result;
+ const invoices=async()=>Number((await db.query('select count(*) n from public.alnoor_invoices')).rows[0].n);
+ await user(a);assert.equal(await link(),false);assert.equal(await invoices(),0);
+ await assert.rejects(db.exec(`insert into alnoor_private.citizen_link_authorizations(user_id,subscription_id,expires_at) values('${a}',1,now()+interval '1 hour')`));
+ await assert.rejects(db.exec(`insert into public.citizen_subscription_links(subscription_id,user_id) values(1,'${a}')`));
+ await db.exec('reset role');await db.exec("update alnoor_private.citizen_link_settings set enabled=true");
+ await user(a);assert.equal(await link(),false);assert.equal(await invoices(),0);
+ // The independent authorization is issued ONLY by a trusted fixture administrator.
+ await db.exec('reset role');await db.query("insert into alnoor_private.citizen_link_authorizations(user_id,subscription_id,expires_at) values($1,1,now()+interval '10 minutes'),($2,1,now()+interval '10 minutes')",[a,b]);
+ await user(a);assert.equal(await link('اسم مختلف'),false);assert.equal(await link('مشترك وهمي','00000000001','TEST-M2'),false);assert.equal(await link(),true);assert.equal(await invoices(),1);
+ await assert.rejects(db.exec('update public.alnoor_invoices set amount=0'));
+ await db.exec('reset role');await db.exec('insert into public.alnoor_invoices values(3,1,4500)');
+ await user(a);assert.equal(await invoices(),2);assert.equal(await link(),false);
+ await user(b);assert.equal(await link(),false);assert.equal(await invoices(),0);
+ await db.exec('reset role');assert.equal(Number((await db.query('select count(*) n from public.citizen_subscription_links')).rows[0].n),1);
+ assert.equal((await db.query('select user_id from public.citizen_subscription_links')).rows[0].user_id,a);
+ assert.equal(Number((await db.query('select count(*) n from alnoor_private.citizen_link_authorizations where consumed_at is not null')).rows[0].n),1);
+ await db.exec('set role anon');await assert.rejects(link());await db.exec('reset role');
+ console.log('PASS: new authorized link, no-grant denial, disabled setting, mismatch, duplicate-owner denial, future invoice RLS, write denial, one-time reservation.');
+}finally{await db.close();}

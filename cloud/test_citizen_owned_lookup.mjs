@@ -1,0 +1,33 @@
+const {PGlite}=await import('@electric-sql/pglite').catch(()=>import('../../pg-validation/node_modules/@electric-sql/pglite/dist/index.js'));
+import {readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const db=new PGlite();
+try{
+ await db.exec(`create role anon nologin;create role authenticated nologin;
+ create schema auth;create schema alnoor_private;grant usage on schema auth,alnoor_private to authenticated;
+ create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+ create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+ create table public.citizen_subscription_links(subscription_id bigint primary key,user_id uuid not null);
+ create table public.alnoor_account_overview(subscription_id bigint primary key,subscriber_name text,subscription_number text,meter_reference text,area text,mahala text,debt_amount numeric,credit_amount numeric);
+ alter table public.citizen_subscription_links enable row level security;alter table public.alnoor_account_overview enable row level security;
+ grant select on public.citizen_subscription_links,public.alnoor_account_overview to authenticated;
+ create policy user_link on public.citizen_subscription_links for select to authenticated using(user_id=auth.uid());
+ create policy user_overview on public.alnoor_account_overview for select to authenticated using(subscription_id in(select subscription_id from public.citizen_subscription_links where user_id=auth.uid()));
+ insert into public.alnoor_account_overview values(1,'مشترك وهمي','00000000001','TEST-M1','منطقة وهمية','0',12000,0),(2,'مشترك وهمي ثان','00000000002','TEST-M2','منطقة وهمية','0',8000,0);
+ insert into public.citizen_subscription_links values(1,'00000000-0000-0000-0000-000000000001');`);
+ await db.exec(await readFile(new URL('./citizen_owned_lookup.sql',import.meta.url),'utf8'));
+ const setUser=async id=>{await db.exec('reset role');await db.query(`select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)`,[id,JSON.stringify({app_metadata:{registration_mode:'self_service'}})]);await db.exec('set role authenticated');};
+ const lookup=async(n,a,m)=>(await db.query('select public.alnoor_citizen_owned_lookup($1,$2,$3) as result',[n,a,m])).rows[0].result;
+ await setUser('00000000-0000-0000-0000-000000000001');
+ assert.equal((await lookup('مشترك وهمي','00000000001','TEST-M1')).subscription_id,1);
+ for(const args of [['اسم آخر','00000000001','TEST-M1'],['مشترك وهمي','00000000002','TEST-M1'],['مشترك وهمي','00000000001','TEST-M2']])assert.equal(await lookup(...args),null);
+ await setUser('00000000-0000-0000-0000-000000000002');assert.equal(await lookup('مشترك وهمي','00000000001','TEST-M1'),null);assert.equal(await lookup('مشترك وهمي ثان','00000000002','TEST-M2'),null);
+ for(let i=0;i<8;i++)await lookup('اسم غير مطابق','00000000001','TEST-M1');
+ await db.exec('reset role');assert.equal(Number((await db.query('select count(*) as n from alnoor_private.citizen_lookup_attempts')).rows[0].n),14);
+ await setUser('00000000-0000-0000-0000-000000000002');assert.equal(await lookup('مشترك وهمي','00000000001','TEST-M1'),null);
+ await db.exec('reset role');assert.equal(Number((await db.query('select count(*) as n from alnoor_private.citizen_lookup_attempts')).rows[0].n),14);
+ await db.exec('update alnoor_private.citizen_lookup_settings set enabled=false');await setUser('00000000-0000-0000-0000-000000000001');assert.equal(await lookup('مشترك وهمي','00000000001','TEST-M1'),null);
+ await db.exec('reset role');assert.equal(Number((await db.query('select count(*) as n from public.citizen_subscription_links')).rows[0].n),1);
+ await db.exec('set role anon');await assert.rejects(lookup('مشترك وهمي','00000000001','TEST-M1'));await db.exec('reset role');
+ console.log('PASS: actual SQL triple-match, explicit existing owner, mismatch denial, rate limit, disable switch, no link mutation.');
+}finally{await db.close();}
