@@ -9,7 +9,7 @@ function aal2(jwt:string){try{const body=jwt.split('.')[1].replace(/-/g,'+').rep
 Deno.serve(async(req:Request)=>{if(req.headers.get('origin')&&req.headers.get('origin')!==origin)return reply(403,{error:'origin_not_allowed'});if(req.method==='OPTIONS')return new Response(null,{status:204,headers});if(req.method!=='POST')return reply(405,{error:'method_not_allowed'});try{
  const jwt=req.headers.get('authorization')?.replace(/^Bearer\s+/i,'');if(!jwt)return reply(401,{error:'not_authenticated'});const verified=await admin.auth.getUser(jwt);if(verified.error||!verified.data.user||!aal2(jwt))return reply(403,{error:'not_authorized'});const operator=verified.data.user.id;const role=await admin.from('staff_members').select('staff_role,active').eq('user_id',operator).maybeSingle();if(role.error||!role.data?.active||!['general_manager','it_admin'].includes(role.data.staff_role))return reply(403,{error:'not_authorized'});
  const raw=await req.text();if(raw.length>8192)return reply(413,{error:'too_large'});const b=JSON.parse(raw),login=String(b.staff_login??'');
- if(['subscriber_reset_preview','subscriber_reset_confirm','subscriber_reset_history'].includes(b.action)){
+ if(['subscriber_reset_preview','subscriber_reset_confirm','subscriber_reset_full','subscriber_reset_history'].includes(b.action)){
   if(role.data.staff_role!=='it_admin')return reply(403,{error:'not_authorized'});
   if(b.action==='subscriber_reset_preview'||b.action==='subscriber_reset_history'){
    const r=await admin.rpc(b.action==='subscriber_reset_preview'?'alnoor_it_subscriber_reset_preview':'alnoor_it_subscriber_reset_history',{p_actor:operator});
@@ -17,13 +17,15 @@ Deno.serve(async(req:Request)=>{if(req.headers.get('origin')&&req.headers.get('o
   }
   const password=typeof b.password==='string'?b.password:'';
   if(b.phrase!=='حذف جميع المشتركين'||!password||password.length>256||!b.expected||typeof b.expected!=='object'||Array.isArray(b.expected))return reply(400,{error:'invalid_confirmation'});
+  const full=b.action==='subscriber_reset_full';
+  if(full&&b.financial_phrase!=='حذف السجلات المالية')return reply(400,{error:'invalid_financial_confirmation'});
   if(!verified.data.user.email)return reply(403,{error:'not_authorized'});
   const verifier=createClient(Deno.env.get('SUPABASE_URL')!,publishable,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
   const check=await verifier.auth.signInWithPassword({email:verified.data.user.email,password});
   if(check.error||!check.data.session||check.data.user?.id!==operator)return reply(403,{error:'password_not_verified'});
   const closed=await verifier.auth.signOut({scope:'local'});
   if(closed.error)return reply(409,{error:'reauthentication_failed'});
-  const r=await admin.rpc('alnoor_it_subscriber_reset_confirm',{p_actor:operator,p_expected:b.expected,p_phrase:b.phrase});
+  const r=await admin.rpc(full?'alnoor_it_subscriber_reset_full':'alnoor_it_subscriber_reset_confirm',{p_actor:operator,p_expected:b.expected,p_phrase:b.phrase,...(full?{p_financial_phrase:b.financial_phrase}:{})});
   return r.error?reply(409,{error:'reset_blocked_or_preview_changed'}):reply(200,{ok:true,data:r.data});
  }
  if(b.action==='create_role_profile'){const name=String(b.name??'').trim(),base_role=String(b.base_role??'');if(name.length<2||name.length>100||!['district_manager','auditor','collector','media','outages','custom'].includes(base_role))return reply(400,{error:'invalid_input'});const r=await admin.from('alnoor_staff_role_profiles').insert({name,base_role}).select('id,name,base_role').single();return r.error?reply(409,{error:'profile_create_failed'}):reply(201,{ok:true,profile:r.data});}
