@@ -47,7 +47,7 @@ end $$;
 
 create function alnoor_private.monthly_source_append(p_sha text,p_rows jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
-declare actor uuid:=auth.uid(); f alnoor_private.monthly_source_files%rowtype; x jsonb; spec jsonb; sheet_name text; rn int; acc text; primary_row boolean; existing alnoor_private.monthly_source_rows%rowtype;
+declare actor uuid:=auth.uid(); f alnoor_private.monthly_source_files%rowtype; x jsonb; spec jsonb; sheet_name text; rn int; acc text; account_idx int; primary_row boolean; existing alnoor_private.monthly_source_rows%rowtype;
 begin
  if actor is null or not coalesce(alnoor_private.staff_has_role(array['auditor']),false) then raise exception 'Not authorized';end if;
  if jsonb_typeof(p_rows) is distinct from 'array' or jsonb_array_length(p_rows) not between 1 and 100 or octet_length(p_rows::text)>4000000 then raise exception 'Invalid batch';end if;
@@ -60,8 +60,10 @@ begin
   -- Derive identity solely from the original account cell; never trust a supplied normalized account.
   acc:=null;
   if primary_row then
-   acc:=translate(trim(coalesce(x->'raw'->1->>'v','')),'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789');
-   if x->'raw'->1->>'t'='n' and coalesce(x->'raw'->1->>'w','')~'^[0-9]+$' and acc~'^[0-9]+$' and (x->'raw'->1->>'w')::numeric=acc::numeric then acc:=x->'raw'->1->>'w';end if;
+   select (ordinality-1)::int into account_idx from jsonb_array_elements(spec->'headers') with ordinality as h(value,ordinality) where lower(regexp_replace(trim(value->>'v'),'[ _/-]+','','g')) in ('الحساب','رقمالحساب','account','accountno');
+   if account_idx is null then raise exception 'Missing account column';end if;
+   acc:=translate(trim(coalesce(x->'raw'->account_idx->>'v','')),'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789');
+   if x->'raw'->account_idx->>'t'='n' and coalesce(x->'raw'->account_idx->>'w','')~'^[0-9]+$' and acc~'^[0-9]+$' and (x->'raw'->account_idx->>'w')::numeric=acc::numeric then acc:=x->'raw'->account_idx->>'w';end if;
    if acc!~'^[0-9]{1,32}$' then acc:=null;end if;
   end if;
   select * into existing from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and sheet=sheet_name and row_number=rn;
@@ -74,7 +76,7 @@ end $$;
 
 create function alnoor_private.monthly_source_finish(p_sha text) returns jsonb
 language plpgsql security definer set search_path='' as $$
-declare actor uuid:=auth.uid(); f alnoor_private.monthly_source_files%rowtype; spec jsonb;n int; groups int;conflicts int;unknown_rows int; total int;
+declare actor uuid:=auth.uid(); f alnoor_private.monthly_source_files%rowtype; spec jsonb;n int; groups int;conflicts int;unknown_rows int; total int; serial_idx int;
 begin
  if actor is null or not coalesce(alnoor_private.staff_has_role(array['auditor']),false) then raise exception 'Not authorized';end if;
  select * into f from alnoor_private.monthly_source_files where actor_id=actor and file_sha=p_sha for update;if not found then raise exception 'File unavailable';end if;
@@ -82,14 +84,15 @@ begin
   select count(*) into n from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and sheet=spec->>'sheet';
   if n<>(spec->>'count')::int then raise exception 'Incomplete archive';end if;
  end loop;
+ select (ordinality-1)::int into serial_idx from jsonb_array_elements(f.sheets->0->'headers') with ordinality as h(value,ordinality) where trim(value->>'v')='ت';
  select count(*),count(*) filter(where account is null) into total,unknown_rows from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and is_primary;
- select count(*),count(*) filter(where variants>1) into groups,conflicts from (select account,count(distinct (source_cells-0)) variants from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and is_primary and account is not null group by account) g;
+ select count(*),count(*) filter(where variants>1) into groups,conflicts from (select account,count(distinct (case when serial_idx is null then source_cells else source_cells-serial_idx end)) variants from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and is_primary and account is not null group by account) g;
  insert into alnoor_private.monthly_source_accounts(actor_id,account,existing_subscription_id)
  select actor,g.account,(select min(o.subscription_id) from public.alnoor_account_overview o where o.subscription_number=g.account and alnoor_private.staff_in_scope(array['auditor'],o.area,o.mahala) having count(*)=1)
  from (select distinct account from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and is_primary and account is not null) g
  on conflict(actor_id,account) do nothing;
  insert into alnoor_private.monthly_source_period_accounts(actor_id,account,period,file_sha,source_rows,duplicate_conflict)
- select actor,account,f.period,p_sha,array_agg(row_number order by row_number),count(distinct (source_cells-0))>1 from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and is_primary and account is not null group by account
+ select actor,account,f.period,p_sha,array_agg(row_number order by row_number),count(distinct (case when serial_idx is null then source_cells else source_cells-serial_idx end))>1 from alnoor_private.monthly_source_rows where actor_id=actor and file_sha=p_sha and is_primary and account is not null group by account
  on conflict(actor_id,account,period) do update set revision_conflict=alnoor_private.monthly_source_period_accounts.revision_conflict or alnoor_private.monthly_source_period_accounts.file_sha<>excluded.file_sha;
  update alnoor_private.monthly_source_files set sealed_at=coalesce(sealed_at,now()) where actor_id=actor and file_sha=p_sha;
  return jsonb_build_object('ok',true,'rows',total,'unique',groups,'duplicate_rows',total-unknown_rows-groups,'conflicts',conflicts,'unknown',unknown_rows,'status','archived_only');
