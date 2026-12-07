@@ -1,1 +1,1 @@
-{"version":"2026.12.07-rc1","build":1,"date":"2026-12-07","state":"candidate","serverCompatibility":"existing","description":"نسخة تطوير مؤسسية للمراجعة فقط","notes":["واجهة دخول موحدة وهوية بصرية محسنة","تجربة متكيفة ودعم التثبيت","تحسينات إعداد التحديثات والتقارير"],"approved":false}
+{"version":"2026.12.07-rc2","build":2,"date":"2026-12-07","state":"candidate","serverCompatibility":"existing","description":"نسخة تطوير مؤسسية للمراجعة فقط","notes":["الحفاظ على واجهة RC1","محرك مالي شهري مقترح ومعطل افتراضياً","كشوف شهرية مستقلة ومراجعة التعرفة"],"approved":false}

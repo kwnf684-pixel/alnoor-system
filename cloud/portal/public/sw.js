@@ -1,5 +1,5 @@
 /* Never cache authentication, API responses, documents, application JS, or financial records. */
-const CACHE='alnoor-offline-2026.12.07-rc1';
+const CACHE='alnoor-offline-2026.12.07-rc2';
 const OFFLINE=['/offline.html','/app-icon-192.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(OFFLINE))));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const name of await caches.keys())if(name.startsWith('alnoor-offline-')&&name!==CACHE)await caches.delete(name);})()));

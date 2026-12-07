@@ -1,4 +1,4 @@
-export const CURRENT_BUILD=1;
+export const CURRENT_BUILD=2;
 export function isAvailableRelease(release,current=CURRENT_BUILD){return release?.approved===true&&release?.state==='published'&&Number.isSafeInteger(release.build)&&release.build>current&&release.serverCompatibility==='existing';}
 export function canApplyUpdate({authenticated=false,safeIdle=false,dirty=false,inProgress=false}={}){return (!authenticated||safeIdle)&&!dirty&&!inProgress;}
 export function appliedBuild(pending,current=CURRENT_BUILD){return typeof pending==='string'&&pending!==''&&Number(pending)===current;}
