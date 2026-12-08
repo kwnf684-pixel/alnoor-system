@@ -19,14 +19,14 @@ export function monthlySourcePanel(client,parent){
  const root=node('section','','excel-readings-box'),status=node('p','','role-assignment'),result=node('div'),grid=node('div','','grid role-grid');root.append(node('h3','تحديث قاعدة البيانات من Excel'));
  const inputs=[];function addInput(){const i=inputs.length;const f=node('input'),m=node('input');f.type='file';f.accept='.xls,.xlsx';m.type='date';grid.append(field(i?'الملف اللاحق (اختياري)':'الملف الأول',f),field('تاريخ إصدار الملف',m));for(const input of [f,m])input.addEventListener('change',()=>{parsed=[];result.replaceChildren();status.textContent='';controls();});inputs.push({f,m});}addInput();addInput();let parsed=[],busy=false;const add=button('إضافة ملف شهر آخر',()=>{if(!busy)addInput();});root.append(grid,add);
  const preview=button('معاينة ومطابقة',async()=>{if(busy)return;busy=true;controls();try{parsed=[];result.replaceChildren();for(const {f,m} of inputs){if(!f.files[0])continue;if(!m.value)throw Error('حدد تاريخ إصدار كل ملف');if(!/\.xlsx?$/i.test(f.files[0].name))throw Error('اختر ملف XLS أو XLSX');status.textContent='جاري قراءة '+f.files[0].name;parsed.push(await parse(f.files[0],m.value));}if(!parsed.length)throw Error('اختر الملف');parsed.sort((a,b)=>a.result.month.localeCompare(b.result.month));if(new Set(parsed.map(x=>x.result.month)).size!==parsed.length)throw Error('اختر شهراً مختلفاً لكل ملف');draw();status.textContent='الصفوف المؤهلة للاعتماد: '+fmt(parsed.reduce((n,x)=>n+x.operational.filter(eligible).length,0))+' من '+fmt(parsed.reduce((n,x)=>n+x.result.summary.rows,0))+'.';}catch(e){status.textContent=e.message;parsed=[];}finally{busy=false;controls();}});
- const eligible=row=>row.status==='ready'&&(row.noData||row.paid===0||Boolean(row.paymentDate));
+ const eligible=row=>row.status==='ready'&&(row.noData||row.pendingPayment||row.paid===0||Boolean(row.paymentDate));
  const save=button('اعتماد قاعدة البيانات',async()=>{
   if(busy||!parsed.length)return;
   const count=parsed.reduce((sum,file)=>sum+file.operational.filter(eligible).length,0);
   if(!count){status.textContent='لا توجد صفوف صالحة للاعتماد. تحقق من مبلغ التسديد وتاريخه والحقول المطلوبة.';return;}
   if(!confirm('اعتماد '+fmt(count)+' صف مؤهل في قاعدة النظام العامة؟'))return;
   busy=true;controls();
-  let registered=0,staged=0,rejected=0;
+  let registered=0,pending=0,staged=0,rejected=0;
   try{
    for(const file of parsed){
     file.importId??=crypto.randomUUID();
@@ -36,7 +36,7 @@ export function monthlySourcePanel(client,parent){
      const response=await archiveRpc(client,'alnoor_auditor_excel_persist',{p_import_id:file.importId,p_rows:batch,p_commit:true});
      if(response.error||response.data?.rows?.length!==batch.length)throw Error('تعذر تأكيد إحدى الدفعات. أعد الاعتماد لاستئناف التسجيل.');
      for(const row of response.data.rows){
-      if(row.status==='registered')registered++;
+      if(row.status==='registered'){registered++;if(batch[Number(row.row_index)-1]?.pendingPayment)pending++;}
       else if(row.status==='staged_existing')staged++;
       else rejected++;
      }
@@ -46,7 +46,7 @@ export function monthlySourcePanel(client,parent){
   }catch(error){status.textContent=error.message+' المؤكد تسجيله: '+fmt(registered)+'.';return;}
   finally{busy=false;controls();}
   const excluded=parsed.reduce((sum,file)=>sum+file.result.summary.rows-file.operational.filter(eligible).length,0);
-  status.textContent='سُجّل في قاعدة النظام: '+fmt(registered)+'؛ حسابات موجودة للمطابقة: '+fmt(staged)+'؛ صفوف غير معتمدة: '+fmt(excluded+rejected)+'.';
+  status.textContent='سُجّل في قاعدة النظام: '+fmt(registered)+'؛ منها تسديد غير معروف: '+fmt(pending)+'؛ حسابات موجودة للمطابقة: '+fmt(staged)+'؛ صفوف غير معتمدة: '+fmt(excluded+rejected)+'.';
  });
  function controls(){for(const {f,m} of inputs){f.disabled=m.disabled=busy;}preview.disabled=add.disabled=busy;save.disabled=busy||!parsed.length;}
  function draw(){result.replaceChildren();for(const {result:p} of parsed){const s=p.summary,box=node('div','','metrics');result.append(node('h3',p.name+' — '+displayIssueDate(p.sheets[0].selectedIssueDate)));for(const [label,value] of [['صفوف All',s.rows],['الحسابات الفريدة',s.unique],['غير مكتملة',s.incomplete],['صفوف مكررة',s.duplicates],['صفوف بدون حساب',s.unmatched],['تعارضات حساب مكرر',s.conflicts],['فرق الكلي عن الديون والحالي',s.financialConflicts],['ملاحظات مرحّلة',s.notes]]){const m=node('div','','metric');m.append(node('span',label),node('b',fmt(value)));box.append(m);}const sourceRows=p.rows.filter(x=>x.primary),labels=importColumns.map(([,label])=>label);const seen=new Set(),main=[],duplicates=[];

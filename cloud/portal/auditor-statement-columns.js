@@ -7,5 +7,5 @@ const display=v=>present(v)?String(v):'لا توجد بيانات';
 export function statementCells(row,sequence,status=''){
  const value=key=>['previousDate','laterDate','issue','paymentDate'].includes(key)&&present(row[key])?row[key]:present(row.sourceValues?.[key])?row.sourceValues[key]:row[key];
  const note=[row.notes||value('notes'),status].filter(present).join(' — ');
- return [display(present(value('serial'))?value('serial'):sequence),...keys.map(key=>key==='issue'?displayIssueDate(row.issue):display(value(key))),display(note)];
+ return [display(present(value('serial'))?value('serial'):sequence),...keys.map(key=>key==='issue'?displayIssueDate(row.issue):(['paid','paymentDate'].includes(key)&&!present(value(key))?'-':display(value(key)))),display(note)];
 }
