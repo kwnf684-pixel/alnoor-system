@@ -34,7 +34,7 @@ function metrics(data){
 const columns=['رقم العملية','الحساب','التاريخ والوقت','الوسيلة','المبلغ التجريبي','المتبقي التجريبي','الحالة'];
 const rowValues=r=>[r.id,r.account,date(r.created_at),gatewayName,money(r.amount),money(r.remaining),statuses[r.status]];
 function report(root,title,headers,rows,status,summary=[]){
- return downloadReportPdf({title,headers,rows,description:[warning,...summary].join('\n'),watermark:warning},{shouldContinue:()=>root.isConnected}).catch(e=>{status.textContent=e.message;});
+ return downloadReportPdf({title,headers,rows,description:warning,watermark:warning,summary},{shouldContinue:()=>root.isConnected}).catch(e=>{status.textContent=e.message;});
 }
 function list(rows,actions){
  const wrap=el('div','','tablewrap'),table=el('table'),head=el('thead'),body=el('tbody'),top=el('tr');
