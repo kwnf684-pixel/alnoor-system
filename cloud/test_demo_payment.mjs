@@ -57,18 +57,23 @@ assert.equal(quote.amount,3900);
 const body={subscription:'101',generation:quote.generation,key:randomUUID()};
 assert.equal((await rpc('confirm',{...body,expected:100})).error,'changed');
 const full={...body,expected:quote.amount};
+await db.exec('select setseed(0.47)');
 const double=await Promise.all([rpc('confirm',full),rpc('confirm',{...full,key:randomUUID()})]);
 assert.equal(double.filter(x=>x.status==='succeeded').length,1);
 assert.equal(double.filter(x=>x.error==='amount').length,1);
 assert.equal(double[0].provider,'demo_company');
-assert.match(double[0].receipt,/^DEMO-/);
+assert.match(double[0].receipt,/^[1-9][0-9]{6}$/);
+assert.equal(double[0].receipt,double[0].id);
 assert.deepEqual((await Promise.all([rpc('confirm',full),rpc('confirm',full)])).map(x=>x.id),[double[0].id,double[0].id]);
 assert.equal((await rpc('history')).length,1);
 await identity(2);assert.equal((await rpc('history')).length,0);
 assert.equal((await rpc('quote',{subscription:'102'})).amount,9500);
 assert.equal((await rpc('quote',{subscription:'103'})).error,'amount');
 const other=await rpc('quote',{subscription:'102'});
+await db.exec('select setseed(0.47)');
 const otherOperation=await rpc('confirm',{subscription:'102',generation:other.generation,expected:other.amount,key:randomUUID()});
+assert.match(otherOperation.id,/^[1-9][0-9]{6}$/);
+assert.notEqual(otherOperation.id,double[0].id);
 await identity(6,'aal2');
 const scoped=await rpc('report');assert.equal(scoped.can_manage,false);assert.equal(scoped.district_scope,true);
 assert.equal(scoped.total,1);assert.equal(scoped.stats[0].amount,3900);assert.equal(scoped.rows[0].account,'•••• 0001');
@@ -109,6 +114,10 @@ for(const status of ['succeeded','failed','pending','cancelled','expired','inter
  if(status==='succeeded'){await identity(3,'aal2');assert.equal((await rpc('refund',{id:entry.r.id})).status,'refunded');}
 }
 await db.exec('reset role');assert.deepEqual(await native(),before);
+const numbers=(await db.query('select operation_number from alnoor_private.demo_payment_operations')).rows.map(x=>x.operation_number);
+assert.ok(numbers.every(n=>/^[1-9][0-9]{6}$/.test(String(n))));
+assert.equal(new Set(numbers).size,numbers.length);
+
 assert.ok((await db.query('select count(*) n from alnoor_private.demo_payment_audit')).rows[0].n>12);
 await db.exec('set role anon');await assert.rejects(rpc('overview'),e=>e.code==='42501');
 console.log('PASS one server-selected provider, full remaining amount, seven outcomes, idempotency, competing debits, role/ownership gates, refunds, reset, disabled/LIVE, unchanged official ledger');

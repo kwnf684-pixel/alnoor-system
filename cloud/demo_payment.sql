@@ -14,7 +14,9 @@ create table alnoor_private.demo_payment_balances (
  primary key(generation,citizen,subscription)
 );
 create table alnoor_private.demo_payment_operations (
- id uuid primary key default gen_random_uuid(), generation bigint not null,
+ id uuid primary key default gen_random_uuid(),
+ operation_number integer not null unique check(operation_number between 1000000 and 9999999),
+ generation bigint not null,
  citizen uuid not null, subscription bigint not null, request_id uuid not null,
  account_mask text not null, provider text not null check(provider='demo_company'),
  amount numeric(16,2) not null check(amount>0),
@@ -51,7 +53,7 @@ revoke all on function alnoor_private.demo_gateway_outcome(text) from public,ano
 
 create function alnoor_private.demo_payment_view(p_row alnoor_private.demo_payment_operations) returns jsonb
 language sql stable set search_path='' as $$
- select jsonb_build_object('id',p_row.id,'receipt',case when p_row.status in ('succeeded','refunded') then 'DEMO-'||p_row.id end,
+ select jsonb_build_object('id',p_row.operation_number::text,'receipt',case when p_row.status in ('succeeded','refunded') then p_row.operation_number::text end,
  'account',p_row.account_mask,'provider',p_row.provider,'amount',p_row.amount,
  'remaining',p_row.remaining,'status',p_row.status,'created_at',p_row.created_at,'updated_at',p_row.updated_at)
 $$;
@@ -124,7 +126,7 @@ begin
   ), filtered as materialized (
    select * from visible o where (scope_status is null or o.status=scope_status)
     and (scope_provider is null or o.provider=scope_provider)
-    and (search='' or position(search in o.id::text)>0 or position(search in o.account_mask)>0)
+    and (search='' or position(search in o.operation_number::text)>0 or position(search in o.account_mask)>0)
   ), page as (
    select * from filtered order by created_at desc,id limit 50 offset report_offset
   ), stats as (
@@ -138,7 +140,7 @@ begin
                             'rows',rows_json,'total',total_rows,'stats',output);
  end if;
  if p_action in ('resolve','refund') then
-  select * into op from alnoor_private.demo_payment_operations where generation=cfg.generation and id=(p_data->>'id')::uuid for update;
+  select * into op from alnoor_private.demo_payment_operations where generation=cfg.generation and operation_number=(p_data->>'id')::integer for update;
   if not found then return jsonb_build_object('error','unavailable'); end if;
   if (p_action='resolve' and op.status<>'pending') or (p_action='refund' and op.status<>'succeeded') then
    return jsonb_build_object('error','transition'); end if;
@@ -229,8 +231,13 @@ begin
   update alnoor_private.demo_payment_balances set full_due=payable
   where generation=cfg.generation and citizen=actor and subscription=sid;
  end if;
- insert into alnoor_private.demo_payment_operations(generation,citizen,subscription,request_id,account_mask,provider,amount,remaining,status)
- values(cfg.generation,actor,sid,request_key,'•••• '||right(account,4),'demo_company',value_due,payable,outcome) returning * into op;
+ for attempt in 1..64 loop
+  insert into alnoor_private.demo_payment_operations(operation_number,generation,citizen,subscription,request_id,account_mask,provider,amount,remaining,status)
+  values(1000000+floor(random()*9000000)::integer,cfg.generation,actor,sid,request_key,'•••• '||right(account,4),'demo_company',value_due,payable,outcome)
+  on conflict(operation_number) do nothing returning * into op;
+  exit when found;
+ end loop;
+ if op.id is null then raise exception 'No unique demo operation number available'; end if;
  insert into alnoor_private.demo_payment_audit(actor,generation,operation,action,detail)
  values(actor,cfg.generation,op.id,'simulate',jsonb_build_object('status',outcome));
  return alnoor_private.demo_payment_view(op);
