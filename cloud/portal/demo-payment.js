@@ -138,10 +138,10 @@ export async function adminDemoPayments(client,parent){
   const token=++revision;const data=await api.request('report',{offset});
   if(token!==revision)return;
   if(renderControls){
-  controls.replaceChildren(el('h4','الوضع الحالي '+data.mode));
+  controls.replaceChildren(el('h4',(data.mode==='DEMO'?'الدفع فعال':'الدفع معطل')));
   if(data.district_scope)controls.append(el('p','يعرض التقرير العمليات التجريبية للمحلات المكلّف بها حسابك.','note'));
   if(data.can_manage){
-   const mode=select({DEMO:'DEMO — تجريبي',DISABLED:'DISABLED — معطل'}),scenario=select({...statuses,all:'كل الحالات — بالتناوب'});
+   const mode=select({DEMO:'الدفع فعال',DISABLED:'الدفع معطل'}),scenario=select({...statuses,all:'كل الحالات — بالتناوب'});
    mode.value=data.mode;scenario.value=data.scenario;
    const save=button('حفظ الإعدادات',()=>change('configure',{mode:mode.value,scenario:scenario.value},'حُفظت إعدادات المحاكاة.'));
    const reset=button('إعادة ضبط المحاكاة',()=>{if(confirm('تأكيد بدء دورة تجريبية جديدة؟'))void change('reset',{confirm:'RESET_DEMO'},'بدأت دورة تجريبية جديدة.');},true);
