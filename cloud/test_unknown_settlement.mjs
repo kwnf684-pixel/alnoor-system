@@ -7,7 +7,7 @@ try{
  create schema auth;
  create schema alnoor_private;
  create function auth.uid() returns uuid language sql as $$ select '00000000-0000-0000-0000-000000000001'::uuid $$;
- create function alnoor_private.staff_has_role(text[]) returns boolean language sql as $$select true$$;
+ create function alnoor_private.staff_has_role(text[]) returns boolean language sql as $$select coalesce(current_setting('test.role',true)=any($1),false)$$;
  create function alnoor_private.staff_in_scope(text[],text,text) returns boolean language sql as $$select true$$;
  create table public.staff_mahala_assignments(staff_user_id uuid,area text,mahala text);
  insert into public.staff_mahala_assignments values(auth.uid(),'زيونة','710');
@@ -24,7 +24,11 @@ try{
  await db.exec(await readFile(new URL('./auditor_unknown_settlement.sql',import.meta.url),'utf8'));
  const id='00000000-0000-0000-0000-000000000010';
  const base={account:'17100000001',name:'اختبار',issue:'2026-10-22',gross:125,prior:100,current:25,paid:null,remaining:null};
- const run=async row=>(await db.query('select alnoor_private.auditor_excel_persist($1,$2::jsonb,true) result',[id,JSON.stringify([row])])).rows[0].result.rows[0].status;
+ const run=async (row,batchId=id)=>(await db.query('select alnoor_private.auditor_excel_persist($1,$2::jsonb,true) result',[batchId,JSON.stringify([row])])).rows[0].result.rows[0].status;
+ await db.query("select set_config('test.role','citizen',false)");
+ await assert.rejects(run(base),/Not authorized/);
+ await db.query("select set_config('test.role','auditor',false)");
+ assert.equal(await run({...base,account:'17040000001'}),'not_in_scope');
  assert.equal(await run(base),'invalid_amount');
  assert.equal(await run({...base,pendingPayment:true,paid:0}),'invalid_amount');
  const descending={...base,pendingPayment:true,previous:100,later:30,multiplier:1};
@@ -32,6 +36,9 @@ try{
  await db.exec(await readFile(new URL('./auditor_independent_monthly_readings.sql',import.meta.url),'utf8'));
  assert.equal(await run(descending),'registered');
  assert.equal(await run(descending),'registered');
+ await db.exec(await readFile(new URL('./auditor_excel_exact_replay.sql',import.meta.url),'utf8'));
+ assert.equal(await run(descending,'00000000-0000-0000-0000-000000000011'),'duplicate_saved');
+ assert.equal((await db.query('select count(*) n from alnoor_private.auditor_excel_snapshot_rows')).rows[0].n,1);
  const o=(await db.query('select * from public.alnoor_account_overview')).rows;
  assert.equal(o.length,1);assert.equal(o[0].data_status,'no_data');assert.equal(o[0].paid_amount,null);assert.equal(o[0].debt_amount,null);assert.equal(o[0].invoice_count,0);
  const d=(await db.query('select source_total,source_settlement,source_previous_reading,source_later_reading from public.alnoor_import_details')).rows[0];
