@@ -33,8 +33,8 @@ function metrics(data){
 }
 const columns=['رقم العملية','الحساب','التاريخ والوقت','الوسيلة','المبلغ التجريبي','المتبقي التجريبي','الحالة'];
 const rowValues=r=>[r.id,r.account,date(r.created_at),gatewayName,money(r.amount),money(r.remaining),statuses[r.status]];
-function report(root,title,headers,rows,status){
- return downloadReportPdf({title,headers,rows,description:warning,watermark:warning},{shouldContinue:()=>root.isConnected}).catch(e=>{status.textContent=e.message;});
+function report(root,title,headers,rows,status,summary=[]){
+ return downloadReportPdf({title,headers,rows,description:[warning,...summary].join('\n'),watermark:warning},{shouldContinue:()=>root.isConnected}).catch(e=>{status.textContent=e.message;});
 }
 function list(rows,actions){
  const wrap=el('div','','tablewrap'),table=el('table'),head=el('thead'),body=el('tbody'),top=el('tr');
@@ -165,7 +165,11 @@ export async function adminDemoPayments(client,parent){
   }));
   const prev=button('السابق',()=>{offset-=50;void load();},true),next=button('التالي',()=>{offset+=50;void load();},true);
   prev.disabled=offset===0;next.disabled=offset+50>=data.total;
-  results.append(prev,next,button('تصدير الصفحة PDF',()=>report(root,'تقرير عمليات الدفع التجريبي',columns,data.rows.map(rowValues),status),true));
+  const reportSummary=['ملخص الحالات ضمن صلاحيات الحساب — جميع العمليات التجريبية',...Object.entries(statuses).map(([key,title])=>{
+   const totals=byStatus.get(key);
+   return title+' — العدد '+(totals?.count??0)+' — المبلغ '+money(totals?.amount??0);
+  })];
+  results.append(prev,next,button('تصدير الصفحة PDF',()=>report(root,'تقرير عمليات الدفع التجريبي',columns,data.rows.map(rowValues),status,reportSummary),true));
  }
  const load=()=>read().catch(error=>{status.textContent=error.message;});
  function applyFilters(){offset=0;void load();}
