@@ -33,7 +33,7 @@ function metrics(data){
 }
 const columns=['رقم العملية','الحساب','التاريخ والوقت','الوسيلة','المبلغ التجريبي','المتبقي التجريبي','الحالة'];
 const rowValues=r=>[r.id,r.account,date(r.created_at),gatewayName,money(r.amount),money(r.remaining),statuses[r.status]];
-function report(root,title,headers,rows,status,summary=[]){
+function report(root,title,headers,rows,status,summary){
  return downloadReportPdf({title,headers,rows,description:warning,watermark:warning,summary},{shouldContinue:()=>root.isConnected}).catch(e=>{status.textContent=e.message;});
 }
 function list(rows,actions){
@@ -179,10 +179,13 @@ export async function adminDemoPayments(client,parent){
   }));
   const prev=button('السابق',()=>{offset-=50;void load();},true),next=button('التالي',()=>{offset+=50;void load();},true);
   prev.disabled=offset===0;next.disabled=offset+50>=data.total;
-  const reportSummary=['ملخص الحالات ضمن صلاحيات الحساب — جميع العمليات التجريبية',...Object.entries(statuses).map(([key,title])=>{
-   const totals=byStatus.get(key);
-   return title+' — العدد '+(totals?.count??0)+' — المبلغ '+money(totals?.amount??0);
-  })];
+  const reportSummary={
+   title:'ملخص الحالات — جميع العمليات ضمن صلاحيات الحساب',
+   cards:Object.entries(statuses).map(([key,title])=>{
+    const totals=byStatus.get(key);
+    return {title,count:String(totals?.count??0),amount:money(totals?.amount??0)};
+   })
+  };
   results.append(prev,next,button('تصدير الصفحة PDF',()=>report(root,'تقرير عمليات الدفع التجريبي',columns,data.rows.map(rowValues),status,reportSummary),true));
  }
  const load=()=>read().catch(error=>{status.textContent=error.message;});

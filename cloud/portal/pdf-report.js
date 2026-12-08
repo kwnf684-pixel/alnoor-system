@@ -28,18 +28,29 @@ export function createReportPdf(data,fontBuffer,onProgress=()=>{},logoBuffer){
    while(offset<max){let available=Math.floor((bottom-y-2.5)/lineHeight);if(available<1){newPage();available=Math.floor((bottom-y-2.5)/lineHeight);if(available<1)throw Error('مساحة صفحة التقرير غير كافية');}const take=Math.min(max-offset,available);const part=cells.map(a=>a.slice(offset,offset+take));paint(part,Math.max(7,take*lineHeight+2.5),false,idx%2===1);offset+=take;if(offset<max)newPage();}
    if(idx%200===0||idx===data.rows.length-1)onProgress(idx+1,data.rows.length);
  }
- if(Array.isArray(data.summary)&&data.summary.length){
-   const [title,...items]=data.summary;
-   const summaryLines=items.flatMap(item=>lines(item,usable-8));
-   const boxHeight=14+summaryLines.length*lineHeight;
-   const gap=5;
-   if(y+gap+boxHeight>bottom)newPage(false);
-   y+=gap;
-   doc.setFillColor(239,244,252);doc.setDrawColor(207,218,233);
-   doc.roundedRect(M,y,usable,boxHeight,2,2,'FD');
-   doc.setTextColor(7,59,153);text(title,W-M-4,y+6,11);
-   doc.setTextColor(20,36,59);
-   for(const [index,line] of summaryLines.entries())text(line,W-M-4,y+12+index*lineHeight);
+ const cards=data.summary?.cards;
+ if(Array.isArray(cards)&&cards.length){
+   const columns=landscape?4:2,gap=4,cardWidth=(usable-gap*(columns-1))/columns;
+   const tiles=cards.map(card=>[
+    ...lines(card.title,cardWidth-6,12).map(value=>({value,size:12,heading:true})),
+    ...lines('العدد '+card.count,cardWidth-6).map(value=>({value,size:bodySize})),
+    ...lines('المبلغ '+card.amount,cardWidth-6).map(value=>({value,size:bodySize}))
+   ]);
+   const cardHeight=7+Math.max(...tiles.map(tile=>tile.length))*lineHeight;
+   const summaryHeight=13+Math.ceil(cards.length/columns)*(cardHeight+gap)-gap;
+   if(y+summaryHeight>bottom)newPage(false);
+   y+=7;
+   doc.setTextColor(7,59,153);text(data.summary.title,W-M,y,12);
+   y+=6;
+   for(const [index,tile] of tiles.entries()){
+    const right=W-M-(index%columns)*(cardWidth+gap),top=y+Math.floor(index/columns)*(cardHeight+gap);
+    doc.setFillColor(239,244,252);doc.setDrawColor(207,218,233);doc.setLineWidth(.2);
+    doc.roundedRect(right-cardWidth,top,cardWidth,cardHeight,2,2,'FD');
+    for(const [line,item] of tile.entries()){
+     doc.setTextColor(...(item.heading?[7,59,153]:[20,36,59]));
+     text(item.value,right-4,top+6+line*lineHeight,item.size);
+    }
+   }
  }
  return {buffer:doc.output('arraybuffer'),pageCount:page,rowCount:data.rows.length};
 }
