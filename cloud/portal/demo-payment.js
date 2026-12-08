@@ -136,9 +136,23 @@ export async function adminDemoPayments(client,parent){
   if(data.can_manage){
    const mode=select({DEMO:'DEMO — تجريبي',DISABLED:'DISABLED — معطل'}),scenario=select(statuses);
    mode.value=data.mode;scenario.value=data.scenario;
-   const box=el('div','','demo-form');box.append(label('وضع الدفع',mode),label('نتيجة المحاكاة للعمليات الجديدة',scenario),
-    button('حفظ الإعدادات',()=>change('configure',{mode:mode.value,scenario:scenario.value},'حُفظت إعدادات المحاكاة.')),
-    button('إعادة ضبط المحاكاة',()=>{if(confirm('تأكيد بدء دورة تجريبية جديدة؟'))void change('reset',{confirm:'RESET_DEMO'},'بدأت دورة تجريبية جديدة.');},true));
+   const save=button('حفظ الإعدادات',()=>change('configure',{mode:mode.value,scenario:scenario.value},'حُفظت إعدادات المحاكاة.'));
+   const reset=button('إعادة ضبط المحاكاة',()=>{if(confirm('تأكيد بدء دورة تجريبية جديدة؟'))void change('reset',{confirm:'RESET_DEMO'},'بدأت دورة تجريبية جديدة.');},true);
+   let savedScenario=data.scenario;
+   scenario.onchange=async()=>{
+    if(controlBusy){scenario.value=savedScenario;return;}
+    controlBusy=true;
+    scenario.disabled=save.disabled=reset.disabled=true;
+    status.textContent='جاري حفظ نتيجة المحاكاة…';
+    try{
+     await api.request('configure_scenario',{scenario:scenario.value});
+     savedScenario=scenario.value;
+     status.textContent='حُفظت نتيجة المحاكاة للعمليات الجديدة.';
+    }catch(error){scenario.value=savedScenario;status.textContent=error.message;}
+    finally{controlBusy=false;scenario.disabled=save.disabled=reset.disabled=false;}
+   };
+   const box=el('div','','demo-form');
+   box.append(label('وضع الدفع',mode),label('نتيجة المحاكاة للعمليات الجديدة',scenario),save,reset);
    controls.append(box);
   }
   const byStatus=new Map();

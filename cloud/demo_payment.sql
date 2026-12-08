@@ -80,23 +80,24 @@ begin
  end if;
  staff_manager := coalesce(alnoor_private.staff_has_role(array['general_manager']),false);
  district_manager := coalesce(alnoor_private.staff_has_role(array['district_manager']),false);
- if p_action in ('report','configure','reset','resolve','refund') and not staff_manager
+ if p_action in ('report','configure','configure_scenario','reset','resolve','refund') and not staff_manager
     and (p_action<>'report' or not (district_manager or coalesce(alnoor_private.staff_has_role(array['it_admin']),false))) then
   raise exception using errcode='42501',message='Management authorization required';
  end if;
- if p_action in ('configure','reset') then
+ if p_action in ('configure','configure_scenario','reset') then
   select * into cfg from alnoor_private.demo_payment_settings where id for update;
  else
   select * into cfg from alnoor_private.demo_payment_settings where id for share;
  end if;
 
- if p_action='configure' then
-  mode_input:=p_data->>'mode';outcome:=p_data->>'scenario';
+ if p_action in ('configure','configure_scenario') then
+  mode_input:=case when p_action='configure_scenario' then cfg.mode else p_data->>'mode' end;
+  outcome:=p_data->>'scenario';
   if mode_input is null or mode_input not in ('DISABLED','DEMO') or outcome is null
      or outcome<>alnoor_private.demo_gateway_outcome(outcome) then return jsonb_build_object('error','invalid'); end if;
   update alnoor_private.demo_payment_settings set mode=mode_input,scenario=outcome where id;
   insert into alnoor_private.demo_payment_audit(actor,generation,action,detail)
-    values(actor,cfg.generation,'configure',jsonb_build_object('mode',mode_input,'scenario',outcome));
+    values(actor,cfg.generation,p_action,jsonb_build_object('mode',mode_input,'scenario',outcome));
   return jsonb_build_object('ok',true);
  end if;
  if p_action='reset' then

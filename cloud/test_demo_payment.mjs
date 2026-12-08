@@ -73,7 +73,7 @@ await identity(6,'aal2');
 const scoped=await rpc('report');assert.equal(scoped.can_manage,false);assert.equal(scoped.district_scope,true);
 assert.equal(scoped.total,1);assert.equal(scoped.stats[0].amount,3900);assert.equal(scoped.rows[0].account,'•••• 0001');
 const outside=await rpc('report',{search:otherOperation.id});assert.equal(outside.total,0);assert.deepEqual(outside.rows,[]);
-for(const action of ['configure','reset','resolve','refund'])await assert.rejects(rpc(action,{id:otherOperation.id}),e=>e.code==='42501');
+for(const action of ['configure','configure_scenario','reset','resolve','refund'])await assert.rejects(rpc(action,{id:otherOperation.id}),e=>e.code==='42501');
 await identity(7,'aal2');const second=await rpc('report');assert.equal(second.total,1);assert.equal(second.stats[0].amount,9500);assert.equal(second.rows[0].id,otherOperation.id);
 await identity(8,'aal2');const empty=await rpc('report');assert.equal(empty.total,0);assert.deepEqual(empty.stats,[]);
 await identity(6);await assert.rejects(rpc('report'),e=>e.code==='42501');
@@ -84,6 +84,8 @@ await identity(5,'aal2');await assert.rejects(rpc('report'),e=>e.code==='42501')
 await identity(3,'aal2');assert.equal((await rpc('configure',{mode:'LIVE',scenario:'succeeded'})).error,'invalid');
 assert.equal((await rpc('reset',{confirm:'RESET_DEMO'})).ok,true);
 assert.equal((await rpc('configure',{mode:'DISABLED',scenario:'succeeded'})).ok,true);
+assert.equal((await rpc('configure_scenario',{scenario:'failed',mode:'LIVE'})).ok,true);
+const config=await rpc('report');assert.equal(config.mode,'DISABLED');assert.equal(config.scenario,'failed');
 await identity(1);assert.equal((await rpc('quote',{subscription:'101'})).error,'disabled');
 for(const status of ['failed','cancelled','expired','interrupted','refunded','pending','succeeded']){
  await identity(3,'aal2');assert.equal((await rpc('configure',{mode:'DEMO',scenario:status})).ok,true);
