@@ -119,8 +119,16 @@ export async function citizenDemoPayments(client,parent){
 
 export async function adminDemoPayments(client,parent){
  const api=demoPaymentGateway(client),{root,status}=shell(parent,'إدارة الدفع الإلكتروني التجريبي');
- const controls=el('div'),summary=el('div'),results=el('div');
- root.append(controls,summary,results);
+ const controls=el('div'),summary=el('div'),results=el('div'),exportTools=el('div');
+ results.id='demo-payment-table';
+ const toggle=button('إخفاء الجدول',()=>{
+  results.hidden=!results.hidden;
+  toggle.textContent=results.hidden?'إظهار الجدول':'إخفاء الجدول';
+  toggle.setAttribute('aria-expanded',String(!results.hidden));
+ },true);
+ toggle.setAttribute('aria-controls',results.id);
+ toggle.setAttribute('aria-expanded','true');
+ root.append(controls,summary,toggle,exportTools,results);
  let offset=0,revision=0,controlBusy=false,refreshing=false,lastReport='';
  async function change(action,body,notice){
   if(controlBusy)return;controlBusy=true;
@@ -190,7 +198,8 @@ export async function adminDemoPayments(client,parent){
     return {title,count:String(totals?.count??0),amount:money(totals?.amount??0)};
    })
   };
-  results.append(prev,next,button('تصدير الصفحة PDF',()=>report(root,'تقرير عمليات الدفع التجريبي',columns,data.rows.map(rowValues),status,reportSummary),true));
+  results.append(prev,next);
+  exportTools.replaceChildren(button('تصدير الصفحة PDF',()=>report(root,'تقرير عمليات الدفع التجريبي',columns,data.rows.map(rowValues),status,reportSummary),true));
  }
  async function refreshReport(){
   if(refreshing)return;
