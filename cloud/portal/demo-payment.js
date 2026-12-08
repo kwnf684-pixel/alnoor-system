@@ -119,17 +119,15 @@ export async function citizenDemoPayments(client,parent){
 
 export async function adminDemoPayments(client,parent){
  const api=demoPaymentGateway(client),{root,status}=shell(parent,'إدارة الدفع الإلكتروني التجريبي');
- const controls=el('div'),summary=el('div'),filters=el('form','','demo-form'),results=el('div');
- const state=select(statuses,'كل الحالات'),search=el('input');
- filters.append(label('الحالة',state),label('بحث برقم العملية أو آخر أرقام الحساب',search),el('button','بحث'));
- root.append(controls,summary,filters,results);
+ const controls=el('div'),summary=el('div'),results=el('div');
+ root.append(summary,controls,results);
  let offset=0,revision=0,controlBusy=false;
  async function change(action,body,notice){
   if(controlBusy)return;controlBusy=true;
-  try{await api.request(action,body);await read();status.textContent=notice;}catch(error){status.textContent=error.message;}finally{controlBusy=false;}
+  try{await api.request(action,body);if(action==='reset')offset=0;await read();status.textContent=notice;}catch(error){status.textContent=error.message;}finally{controlBusy=false;}
  }
  async function read(){
-  const token=++revision;const data=await api.request('report',{status:state.value,search:search.value,offset});
+  const token=++revision;const data=await api.request('report',{offset});
   if(token!==revision)return;
   controls.replaceChildren(el('h4','الوضع الحالي '+data.mode));
   if(data.district_scope)controls.append(el('p','يعرض التقرير العمليات التجريبية للمحلات المكلّف بها حسابك.','note'));
@@ -167,7 +165,7 @@ export async function adminDemoPayments(client,parent){
   summary.replaceChildren(metrics([
    ['عدد العمليات الناجحة',successful?.count??0],['مبلغ العمليات الناجحة',money(successful?.amount??0)],
    ['عدد العمليات الفاشلة',failed?.count??0],['مبلغ المحاولات الفاشلة',money(failed?.amount??0)]
-  ]),metrics(otherStatuses.map(([key,title])=>[title,byStatus.get(key)?.count??0])),el('p',gatewayName));
+  ]),metrics(otherStatuses.map(([key,title])=>[title,byStatus.get(key)?.count??0])));
   results.replaceChildren(list(data.rows,r=>{
    const actions=r.receipt?[receipt(root,status,r)]:[];
    if(data.can_manage&&r.status==='succeeded')actions.push(button('استرداد تجريبي',()=>{if(confirm('تأكيد الاسترداد التجريبي؟'))void change('refund',{id:r.id},'تم الاسترداد في الرصيد التجريبي.');},true));
@@ -189,8 +187,5 @@ export async function adminDemoPayments(client,parent){
   results.append(prev,next,button('تصدير الصفحة PDF',()=>report(root,'تقرير عمليات الدفع التجريبي',columns,data.rows.map(rowValues),status,reportSummary),true));
  }
  const load=()=>read().catch(error=>{status.textContent=error.message;});
- function applyFilters(){offset=0;void load();}
- state.onchange=applyFilters;
- filters.onsubmit=e=>{e.preventDefault();applyFilters();};
  await load();
 }
