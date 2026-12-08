@@ -1,3 +1,4 @@
+import {addManagerImportedStatements} from './manager-imported-statements.js';
 import {invoiceSourceHeaders,invoiceSourceCells,invoiceSourceMap} from './invoice-source-columns.js';
 import {displayIssueDate} from './issue-date.js';
 import {newsCard,NEWS_FIELDS} from './management.js';
@@ -10,6 +11,7 @@ export function table(headers,rows){const t=node('table'),head=node('thead'),hr=
 function today(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Baghdad',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
 function amount(value){return Number(value||0).toLocaleString('en-US')+' د.ع';}
 export async function importedPanel(client,panel){
+ const showImported=addManagerImportedStatements(client,panel);
  const metrics=node('div','','metrics'),note=node('p','تم نقل المبالغ الكلية كما وردت في ملف Excel. بيانات التسديد النصية لم تتحول إلى وصولات. رقم الاشتراك والزقاق والدار غير متوفرة في الملف ولم يتم اختلاقها.','note'),[label,search]=field('البحث بالاسم أو رقم الحساب أو المقياس','search',false),form=node('form'),submit=node('button','بحث'),results=node('div'),status=node('p','أدخل الاسم أو رقم الحساب أو المقياس.','note');form.append(label,submit);panel.append(metrics,form,status,results);
  const money=v=>v==null?'لا توجد بيانات':amount(v),number=v=>v==null?'لا توجد بيانات':Number(v).toLocaleString('en-US'),normalize=v=>v.trim().replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).replace(/[۰-۹]/g,x=>String(x.charCodeAt(0)-1776));let revision=0;
  function metric(title,value){const box=node('div','','metric');box.append(node('span',title),node('b',value));return box;}
@@ -18,7 +20,7 @@ export async function importedPanel(client,panel){
  function cells(x,map){const d=map.get(String(x.subscription_id))||{},fmt=v=>v==null?'':Number(v).toLocaleString('en-US');return [x.subscriber_name??'',x.subscription_number??'',x.meter_reference??'',(x.area??'')+' / '+(x.mahala??''),x.category??'',displayIssueDate(d.issue),fmt(d.source_previous_reading),fmt(d.source_later_reading),fmt(x.prior_debt),fmt(x.current_amount),fmt(x.source_total),x.paid_amount==null?'-':fmt(x.paid_amount),d.source_payment_date??'-',fmt(x.debt_amount),[d.source_notes,x.source_settlement].filter(Boolean).join(' | ')];}
  async function load(q){const id=++revision;submit.disabled=true;status.textContent='جاري تحميل قاعدة البيانات...';results.replaceChildren();try{const r=await client.rpc('alnoor_imported_records',{p_query:q});if(id!==revision||!form.isConnected)return;if(r.error)throw Error('تعذر قراءة قاعدة بيانات المشتركين');const d=r.data;metrics.replaceChildren(metric('عدد الحسابات',number(d.accountCount)),metric('إجمالي أرصدة الملف (صافي)',money(d.billed)),metric('الذمم الموجبة',money(d.debt)),metric('الأرصدة الدائنة (سالبة)',money(d.signedCredits)));if(!q){status.textContent='أدخل الاسم أو رقم الحساب أو المقياس.';return;}status.textContent='عدد النتائج: '+number(d.count)+(d.count>100?' — عرض أول 100':'');const map=await details(d.rows);if(id!==revision||!form.isConnected)return;results.append(table(headers,d.rows.map(x=>cells(x,map))));}catch(e){if(id===revision)status.textContent=e.message;}finally{if(id===revision)submit.disabled=false;}}
  registerFullReport(panel,async(options={})=>{const rows=await fetchAllReportPages(client,'alnoor_imported_records_export',{p_query:normalize(search.value)},options);const map=await details(rows,options);return {headers,rows:rows.map(x=>cells(x,map)),description:normalize(search.value)};});
- form.onsubmit=e=>{e.preventDefault();load(normalize(search.value));};await load('');
+ form.onsubmit=e=>{e.preventDefault();const query=normalize(search.value);showImported(query);load(query);};await load('');
 }
 export async function financePanel(client,panel,staff){
  const todayBox=node('div','','metric'),[label,date]=field('عرض حسابات تاريخ سابق','date'),grid=node('div','','metrics'),status=node('p','','note');date.value=date.max=today();panel.append(todayBox,label,grid,status);

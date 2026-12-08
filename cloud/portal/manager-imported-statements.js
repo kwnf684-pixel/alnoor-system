@@ -1,0 +1,64 @@
+import {node,table} from './content.js';
+import {displayIssueDate} from './issue-date.js';
+import {downloadReportPdf} from './manager-tools.js';
+
+const headers=['اسم المشترك','رقم الحساب','المقياس','المنطقة / المحلة','تاريخ الإصدار','القراءة السابقة','القراءة الحالية','الديون في الملف','الحالي في الملف','الكلي في الملف','التسديد'];
+const cells=row=>[
+ row.subscriber_name,row.subscription_number,row.meter_reference,
+ [row.area,row.mahala].filter(Boolean).join(' / '),displayIssueDate(row.issue_date),
+ row.previous_reading,row.later_reading,row.prior_debt,row.current_amount,row.billed_amount,'-'
+].map(value=>value==null||value===''?'-':value);
+
+export function addManagerImportedStatements(client,parent){
+ const section=node('details','','scope-section');
+ const content=node('div');
+ let filter;
+ section.append(node('summary','القوائم المستوردة — تسديد غير مؤكد'),content);
+ section.addEventListener('toggle',()=>{
+  if(section.open&&!filter)filter=managerImportedStatementsPanel(client,content);
+ });
+ parent.append(section);
+ return query=>{
+  section.open=true;
+  if(!filter)filter=managerImportedStatementsPanel(client,content,query);
+  else filter(query);
+ };
+}
+
+function managerImportedStatementsPanel(client,panel,initialQuery=''){
+ const form=node('form'),search=node('input'),month=node('input'),status=node('p','','note'),results=node('div');
+ const queryLabel=node('label','الاسم أو رقم الحساب أو المقياس'),monthLabel=node('label','شهر الإصدار');
+ search.type='search';search.maxLength=180;search.value=initialQuery;month.type='month';queryLabel.append(search);monthLabel.append(month);
+ const submit=node('button','بحث'),previous=node('button','السابق'),next=node('button','التالي'),pdf=node('button','تصدير الصفحة PDF');
+ previous.type=next.type=pdf.type='button';
+ form.append(queryLabel,monthLabel,submit);
+ panel.append(form,status,results,previous,next,pdf);
+ let page=1,pages=1,version=0,rows=[];
+ async function load(){
+  const active=++version;
+  rows=[];previous.disabled=next.disabled=pdf.disabled=true;
+  status.textContent='جاري تحميل القوائم المستوردة…';
+  results.replaceChildren();
+  try{
+   const r=await client.rpc('alnoor_manager_imported_statements',{p_query:search.value.trim(),p_month:month.value,p_page:page});
+   if(active!==version||!panel.isConnected)return;
+   if(r.error||!Array.isArray(r.data?.rows))throw Error('تعذر قراءة القوائم المستوردة.');
+   ({page,pages}=r.data);rows=r.data.rows.map(cells);
+   status.textContent='القوائم: '+Number(r.data.count).toLocaleString('en-US')+' · الصفحة '+page+' من '+pages;
+   results.append(table(headers,rows));
+   previous.disabled=page<=1;next.disabled=page>=pages;pdf.disabled=!rows.length;
+  }catch(error){if(active===version&&panel.isConnected)status.textContent=error.message;}
+ }
+ form.onsubmit=event=>{event.preventDefault();page=1;void load();};
+ month.onchange=()=>{page=1;void load();};
+ previous.onclick=()=>{if(page>1){page--;void load();}};
+ next.onclick=()=>{if(page<pages){page++;void load();}};
+ pdf.onclick=async()=>{
+  pdf.disabled=true;
+  try{await downloadReportPdf({title:'القوائم المستوردة — تسديد غير مؤكد',headers,rows},{shouldContinue:()=>panel.isConnected});}
+  catch(error){if(panel.isConnected)status.textContent=error.message;}
+  finally{pdf.disabled=!rows.length;}
+ };
+ void load();
+ return query=>{search.value=query;page=1;void load();};
+}
