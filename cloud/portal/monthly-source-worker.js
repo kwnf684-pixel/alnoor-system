@@ -1,2 +1,12 @@
-import {parseMonthlySource,monthlySourceHash} from './monthly-source-intake.js';
-self.onmessage=async({data})=>{try{const result=parseMonthlySource(data.buffer,data.issueDate.slice(0,7),data.name,data.issueDate);const sha=await monthlySourceHash(result);self.postMessage({sha,result});}catch(e){self.postMessage({error:e.message||'تعذر قراءة المصدر'});}};
+import {parseMonthlySource} from './monthly-source-intake.js';
+import {parseDatabaseWorkbook} from './excel-database-parser.js';
+
+self.onmessage = ({data}) => {
+  try {
+    const result = parseMonthlySource(data.buffer, data.issueDate.slice(0,7), data.name, data.issueDate);
+    const operational = parseDatabaseWorkbook(data.buffer, false, data.issueDate).rows;
+    self.postMessage({result, operational});
+  } catch (error) {
+    self.postMessage({error: error.message || 'تعذر قراءة المصدر'});
+  }
+};
