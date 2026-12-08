@@ -23,6 +23,73 @@ export function sequenceTables(root,manager=isReportManager()){
 }
 function reportFromVisiblePanel(panel){if(!panel)return null;const table=[...panel.querySelectorAll('table')].find(t=>!t.closest('.hidden'));if(table?.tHead?.rows[0]){const cells=[...table.tHead.rows[0].cells],included=cells.flatMap((c,i)=>c.dataset.sequence||['تحديد','الإجراء'].includes(c.textContent.trim())?[]:[i]);return {headers:included.map(i=>cells[i].textContent.trim()),rows:[...table.tBodies].flatMap(b=>[...b.rows]).filter(r=>r.cells.length===cells.length).map(r=>included.map(i=>r.cells[i].textContent.trim()))};}const metrics=[...panel.querySelectorAll('.metric')];if(metrics.length)return {headers:['البيان','القيمة'],rows:metrics.map(m=>[m.querySelector('span,div')?.textContent||m.firstChild?.textContent||'البيان',m.querySelector('b')?.textContent||m.textContent])};return null;}
 function buildPdfInWorker(data,options){return new Promise((resolve,reject)=>{let worker;try{worker=new Worker(new URL('./pdf-report-worker.js',import.meta.url),{type:'module'});}catch{reject(Error('تعذر تشغيل أداة PDF في هذا المتصفح.'));return;}let finished=false;const monitor=setInterval(()=>{if(options.shouldContinue&&!options.shouldContinue())complete(Error('أُلغي التصدير عند تغيير القسم.'));},200);function complete(error,result){if(finished)return;finished=true;clearInterval(monitor);worker.terminate();error?reject(error):resolve(result);}worker.onmessage=({data})=>{if(data.type==='progress')options.onProgress?.(data.done,data.total);else if(data.type==='done')complete(null,data);else if(data.type==='error')complete(Error(data.message));};worker.onerror=()=>complete(Error('تعذر إنشاء PDF محلياً، أعد المحاولة.'));worker.postMessage(data);});}
-function downloadPdf(buffer,label){const url=URL.createObjectURL(new Blob([buffer],{type:'application/pdf'})),a=document.createElement('a'),day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Baghdad',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());a.href=url;a.download='النور-الثاقب-'+label.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'-').slice(0,70)+'-'+day+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
-export async function downloadReportPdf(data,options={}){ensureActive(options);const result=await buildPdfInWorker(data,options);ensureActive(options);downloadPdf(result.buffer,data.title||'كشف');return result;}
-export function installManagerPrint(dashboard,button,getTitle){let frame=0;const observer=new MutationObserver(()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;sequenceTables(dashboard);});});observer.observe(dashboard,{childList:true,subtree:true,attributes:true,attributeFilter:['data-role','data-row-offset']});button.onclick=async()=>{if(button.disabled||button.classList.contains('hidden'))return;const role=dashboard.dataset.role;if(!['general_manager','district_manager','collector','outages'].includes(role))return;button.disabled=true;const label=getTitle(),panel=[...dashboard.querySelectorAll('#rolePanel,#managementPanel,#agedPanel,#creditPanel,#unpaidPanel')].find(x=>!x.classList.contains('hidden')),shouldContinue=()=>dashboard.dataset.role===role&&!dashboard.classList.contains('hidden')&&!!panel&&!panel.classList.contains('hidden')&&getTitle()===label;try{const candidates=panel&&[panel,...panel.querySelectorAll('div,section')],loader=candidates?.map(x=>printLoaders.get(x)).find(Boolean);button.textContent='جاري تجهيز التقرير…';const data=loader?await loader({shouldContinue,onProgress:(n,total)=>{button.textContent=`تحميل ${n.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}`;}}):reportFromVisiblePanel(panel);if(!shouldContinue())return;if(!data||!data.headers?.length)throw Error('لا توجد بيانات جاهزة للتصدير. حدّث القسم أولاً.');button.textContent='جاري إنشاء PDF على جهازك…';const result=await buildPdfInWorker({...data,title:label},{shouldContinue,onProgress:(n,total)=>{button.textContent=`إنشاء PDF: ${n.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}`;}});if(!shouldContinue())return;downloadPdf(result.buffer,label);document.getElementById('message').textContent=`تم تجهيز PDF: ${result.rowCount.toLocaleString('en-US')} سجل — ${result.pageCount.toLocaleString('en-US')} صفحة.`;}catch(e){if(shouldContinue())document.getElementById('message').textContent=e.message;}finally{button.disabled=false;button.textContent='تصدير القسم PDF';}};}
+let closePdfActions;
+function presentPdf(buffer,label,options){
+ const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Baghdad',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const name='النور-الثاقب-'+label.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'-').slice(0,70)+'-'+day+'.pdf';
+ const file=new File([buffer],name,{type:'application/pdf'});
+ if(!file.size)throw Error('تعذر إنشاء ملف PDF قابل للحفظ.');
+ closePdfActions?.();
+ const url=URL.createObjectURL(file),dialog=document.createElement('dialog'),heading=document.createElement('h2'),actions=document.createElement('div'),status=document.createElement('p');
+ dialog.className='card';
+ dialog.dir='rtl';
+ dialog.setAttribute('aria-label','حفظ ملف PDF');
+ dialog.style.maxWidth='min(28rem, calc(100% - 2rem))';
+ heading.textContent='ملف PDF جاهز';
+ actions.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:.75rem';
+ status.setAttribute('role','status');
+ status.hidden=true;
+ const download=document.createElement('a');
+ download.href=url;
+ download.download=name;
+ download.textContent='تنزيل PDF';
+ const preview=document.createElement('a');
+ preview.href=url;
+ preview.target='_blank';
+ preview.rel='noopener noreferrer';
+ preview.textContent='فتح PDF';
+ const share=document.createElement('button');
+ share.type='button';
+ share.textContent='مشاركة الملف / حفظ في الملفات';
+ const shareData={files:[file]};
+ share.hidden=typeof navigator.share!=='function'||!navigator.canShare?.(shareData);
+ const close=document.createElement('button');
+ close.type='button';
+ close.textContent='إغلاق';
+ close.className='secondary';
+ const active=()=>!options.shouldContinue||options.shouldContinue();
+ const cleanup=()=>{
+  if(closePdfActions!==cleanup)return;
+  closePdfActions=null;
+  clearInterval(monitor);
+  window.removeEventListener('pagehide',cleanup);
+  dialog.close();
+  dialog.remove();
+  // Give an in-progress browser download time to consume the object URL.
+  if(active())setTimeout(()=>URL.revokeObjectURL(url),60000);
+  else URL.revokeObjectURL(url);
+ };
+ for(const link of [download,preview])link.addEventListener('click',event=>{if(!active()){event.preventDefault();cleanup();}});
+ share.onclick=async()=>{
+  if(!active()){cleanup();return;}
+  share.disabled=true;
+  try{await navigator.share(shareData);}
+  catch(error){
+   if(error.name!=='AbortError'){
+    status.textContent='تعذرت المشاركة. استخدم تنزيل PDF أو فتحه للحفظ من عارض الملفات.';
+    status.hidden=false;
+   }
+  }finally{share.disabled=false;}
+ };
+ close.onclick=cleanup;
+ dialog.addEventListener('cancel',event=>{event.preventDefault();cleanup();});
+ actions.append(download,preview,share,close);
+ dialog.append(heading,actions,status);
+ const monitor=setInterval(()=>{if(!active())cleanup();},500);
+ closePdfActions=cleanup;
+ window.addEventListener('pagehide',cleanup,{once:true});
+ document.body.append(dialog);
+ try{dialog.showModal();}catch(error){cleanup();throw error;}
+}
+export async function downloadReportPdf(data,options={}){ensureActive(options);const result=await buildPdfInWorker(data,options);ensureActive(options);presentPdf(result.buffer,data.title||'كشف',options);return result;}
+export function installManagerPrint(dashboard,button,getTitle){let frame=0;const observer=new MutationObserver(()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;sequenceTables(dashboard);});});observer.observe(dashboard,{childList:true,subtree:true,attributes:true,attributeFilter:['data-role','data-row-offset']});button.onclick=async()=>{if(button.disabled||button.classList.contains('hidden'))return;const role=dashboard.dataset.role;if(!['general_manager','district_manager','collector','outages'].includes(role))return;button.disabled=true;const label=getTitle(),panel=[...dashboard.querySelectorAll('#rolePanel,#managementPanel,#agedPanel,#creditPanel,#unpaidPanel')].find(x=>!x.classList.contains('hidden')),shouldContinue=()=>dashboard.dataset.role===role&&!dashboard.classList.contains('hidden')&&!!panel&&!panel.classList.contains('hidden')&&getTitle()===label;try{const candidates=panel&&[panel,...panel.querySelectorAll('div,section')],loader=candidates?.map(x=>printLoaders.get(x)).find(Boolean);button.textContent='جاري تجهيز التقرير…';const data=loader?await loader({shouldContinue,onProgress:(n,total)=>{button.textContent=`تحميل ${n.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}`;}}):reportFromVisiblePanel(panel);if(!shouldContinue())return;if(!data||!data.headers?.length)throw Error('لا توجد بيانات جاهزة للتصدير. حدّث القسم أولاً.');button.textContent='جاري إنشاء PDF على جهازك…';const result=await buildPdfInWorker({...data,title:label},{shouldContinue,onProgress:(n,total)=>{button.textContent=`إنشاء PDF: ${n.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}`;}});if(!shouldContinue())return;presentPdf(result.buffer,label,{shouldContinue});document.getElementById('message').textContent=`تم تجهيز PDF: ${result.rowCount.toLocaleString('en-US')} سجل — ${result.pageCount.toLocaleString('en-US')} صفحة.`;}catch(e){if(shouldContinue())document.getElementById('message').textContent=e.message;}finally{button.disabled=false;button.textContent='تصدير القسم PDF';}};}
