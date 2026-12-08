@@ -168,6 +168,8 @@ export async function adminDemoPayments(client,parent){
   results.append(prev,next,button('تصدير الصفحة PDF',()=>report(root,'تقرير عمليات الدفع التجريبي',columns,data.rows.map(rowValues),status),true));
  }
  const load=()=>read().catch(error=>{status.textContent=error.message;});
- filters.onsubmit=e=>{e.preventDefault();offset=0;void load();};
+ function applyFilters(){offset=0;void load();}
+ state.onchange=applyFilters;
+ filters.onsubmit=e=>{e.preventDefault();applyFilters();};
  await load();
 }
