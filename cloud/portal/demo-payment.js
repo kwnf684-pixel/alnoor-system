@@ -132,6 +132,7 @@ export async function adminDemoPayments(client,parent){
   const token=++revision;const data=await api.request('report',{status:state.value,search:search.value,offset});
   if(token!==revision)return;
   controls.replaceChildren(el('h4','الوضع الحالي '+data.mode));
+  if(data.district_scope)controls.append(el('p','يعرض التقرير العمليات التجريبية للمحلات المكلّف بها حسابك.','note'));
   if(data.can_manage){
    const mode=select({DEMO:'DEMO — تجريبي',DISABLED:'DISABLED — معطل'}),scenario=select(statuses);
    mode.value=data.mode;scenario.value=data.scenario;

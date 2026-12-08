@@ -70,7 +70,7 @@ declare
  sid bigint; request_key uuid; account text; payable numeric;
  value_due numeric;
  outcome text; output jsonb; rows_json jsonb; mode_input text; scope_status text; scope_provider text; search text;
- report_offset int; total_rows bigint; staff_manager boolean;
+ report_offset int; total_rows bigint; staff_manager boolean; district_manager boolean;
 begin
  if actor is null or coalesce((auth.jwt()->>'is_anonymous')::boolean,false) then
   raise exception using errcode='42501',message='Authentication required';
@@ -79,8 +79,9 @@ begin
   return jsonb_build_object('error','invalid');
  end if;
  staff_manager := coalesce(alnoor_private.staff_has_role(array['general_manager']),false);
+ district_manager := coalesce(alnoor_private.staff_has_role(array['district_manager']),false);
  if p_action in ('report','configure','reset','resolve','refund') and not staff_manager
-    and (p_action<>'report' or not coalesce(alnoor_private.staff_has_role(array['it_admin']),false)) then
+    and (p_action<>'report' or not (district_manager or coalesce(alnoor_private.staff_has_role(array['it_admin']),false))) then
   raise exception using errcode='42501',message='Management authorization required';
  end if;
  if p_action in ('configure','reset') then
@@ -107,18 +108,28 @@ begin
  if p_action='report' then
   scope_status:=nullif(p_data->>'status','');scope_provider:=nullif(p_data->>'provider','');search:=left(lower(trim(coalesce(p_data->>'search',''))),80);
   report_offset:=least(100000,greatest(0,coalesce((p_data->>'offset')::int,0)));
-  select count(*) into total_rows from alnoor_private.demo_payment_operations o
-  where o.generation=cfg.generation and (scope_status is null or o.status=scope_status) and (scope_provider is null or o.provider=scope_provider)
-    and (search='' or position(search in o.id::text)>0 or position(search in o.account_mask)>0);
-  select coalesce(jsonb_agg(alnoor_private.demo_payment_view(o) order by o.created_at desc,o.id),'[]') into rows_json
-  from (select * from alnoor_private.demo_payment_operations o
-        where o.generation=cfg.generation and (scope_status is null or o.status=scope_status) and (scope_provider is null or o.provider=scope_provider)
-        and (search='' or position(search in o.id::text)>0 or position(search in o.account_mask)>0)
-        order by o.created_at desc,o.id limit 50 offset report_offset) o;
-  select coalesce(jsonb_agg(to_jsonb(x) order by x.provider,x.status),'[]') into output
-  from (select provider,status,count(*) total,sum(amount) amount from alnoor_private.demo_payment_operations
-        where generation=cfg.generation group by provider,status) x;
-  return jsonb_build_object('mode',cfg.mode,'can_manage',staff_manager,'scenario',case when staff_manager then cfg.scenario end,
+  with visible as materialized (
+   select o.* from alnoor_private.demo_payment_operations o
+   where o.generation=cfg.generation and (
+    not district_manager or exists (
+     select 1 from public.electricity_subscriptions s where s.id=o.subscription
+     and alnoor_private.staff_in_scope(array['district_manager'],s.area,s.mahala)
+    )
+   )
+  ), filtered as materialized (
+   select * from visible o where (scope_status is null or o.status=scope_status)
+    and (scope_provider is null or o.provider=scope_provider)
+    and (search='' or position(search in o.id::text)>0 or position(search in o.account_mask)>0)
+  ), page as (
+   select * from filtered order by created_at desc,id limit 50 offset report_offset
+  ), stats as (
+   select provider,status,count(*) total,sum(amount) amount from visible group by provider,status
+  )
+  select (select count(*) from filtered),
+   (select coalesce(jsonb_agg(alnoor_private.demo_payment_view(p) order by p.created_at desc,p.id),'[]') from page p),
+   (select coalesce(jsonb_agg(to_jsonb(x) order by x.provider,x.status),'[]') from stats x)
+  into total_rows,rows_json,output;
+  return jsonb_build_object('mode',cfg.mode,'can_manage',staff_manager,'district_scope',district_manager,'scenario',case when staff_manager then cfg.scenario end,
                             'rows',rows_json,'total',total_rows,'stats',output);
  end if;
  if p_action in ('resolve','refund') then

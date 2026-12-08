@@ -14,6 +14,13 @@ await db.exec(`
  insert into staff_members values('${id(3)}','general_manager'),('${id(4)}','it_admin'),('${id(5)}','collector');
  create function alnoor_private.staff_has_role(text[]) returns boolean language sql stable security definer set search_path='' as $$
  select coalesce(auth.jwt()->>'aal'='aal2',false) and exists(select 1 from public.staff_members where user_id=auth.uid() and staff_role=any($1))$$;
+ insert into staff_members values('00000000-0000-0000-0000-000000000006','district_manager'),('00000000-0000-0000-0000-000000000007','district_manager'),('00000000-0000-0000-0000-000000000008','district_manager');
+ create table public.electricity_subscriptions(id bigint primary key,area text,mahala text);
+ insert into public.electricity_subscriptions values(101,'زيونة','710'),(102,'الغدير','704'),(103,'الغدير','704');
+ create table public.staff_mahala_assignments(staff_user_id uuid,area text,mahala text);
+ insert into public.staff_mahala_assignments values('00000000-0000-0000-0000-000000000006','زيونة','710'),('00000000-0000-0000-0000-000000000007','الغدير','704');
+ create function alnoor_private.staff_in_scope(text[],text,text) returns boolean language sql stable security definer set search_path='' as $$
+ select alnoor_private.staff_has_role($1) and exists(select 1 from public.staff_mahala_assignments a where a.staff_user_id=auth.uid() and a.area=$2 and a.mahala=$3)$$;
  create table citizen_subscription_links(subscription_id bigint primary key,user_id uuid);
  insert into citizen_subscription_links values(101,'${id(1)}'),(102,'${id(2)}'),(103,'${id(2)}');
  create table alnoor_account_overview(subscription_id bigint primary key,subscription_number text,subscriber_name text,debt_amount numeric);
@@ -60,6 +67,17 @@ assert.equal((await rpc('history')).length,1);
 await identity(2);assert.equal((await rpc('history')).length,0);
 assert.equal((await rpc('quote',{subscription:'102'})).amount,9500);
 assert.equal((await rpc('quote',{subscription:'103'})).error,'amount');
+const other=await rpc('quote',{subscription:'102'});
+const otherOperation=await rpc('confirm',{subscription:'102',generation:other.generation,expected:other.amount,key:randomUUID()});
+await identity(6,'aal2');
+const scoped=await rpc('report');assert.equal(scoped.can_manage,false);assert.equal(scoped.district_scope,true);
+assert.equal(scoped.total,1);assert.equal(scoped.stats[0].amount,3900);assert.equal(scoped.rows[0].account,'•••• 0001');
+const outside=await rpc('report',{search:otherOperation.id});assert.equal(outside.total,0);assert.deepEqual(outside.rows,[]);
+for(const action of ['configure','reset','resolve','refund'])await assert.rejects(rpc(action,{id:otherOperation.id}),e=>e.code==='42501');
+await identity(7,'aal2');const second=await rpc('report');assert.equal(second.total,1);assert.equal(second.stats[0].amount,9500);assert.equal(second.rows[0].id,otherOperation.id);
+await identity(8,'aal2');const empty=await rpc('report');assert.equal(empty.total,0);assert.deepEqual(empty.stats,[]);
+await identity(6);await assert.rejects(rpc('report'),e=>e.code==='42501');
+await identity(3,'aal2');const all=await rpc('report');assert.equal(all.total,2);assert.equal(all.can_manage,true);assert.equal(all.stats[0].amount,13400);
 await identity(3);await assert.rejects(rpc('configure',{mode:'DEMO',scenario:'succeeded'}),e=>e.code==='42501');
 await identity(4,'aal2');assert.equal((await rpc('report')).can_manage,false);await assert.rejects(rpc('reset'),e=>e.code==='42501');
 await identity(5,'aal2');await assert.rejects(rpc('report'),e=>e.code==='42501');
