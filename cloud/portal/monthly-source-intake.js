@@ -17,21 +17,22 @@ const text=c=>c&&!blank(c.v)?String(c.v):null;
 const financial=['prior','current','gross','paid'];
 const required=['name','meter','category','previous','previousDate','later','laterDate','multiplier','current','prior','gross','paid'];
 export async function sourceHash(buffer){const bytes=buffer instanceof ArrayBuffer?buffer:buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength);return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');}
-export async function monthlySourceHash(parsed){const bytes=new TextEncoder().encode(JSON.stringify({headers:parsed.sheets[0].headers,headerRow:parsed.sheets[0].headerRow,rows:parsed.rows.map(r=>[r.row,r.raw])}));return sourceHash(bytes);}
-export function parseMonthlySource(buffer,month,name=''){
+export async function monthlySourceHash(parsed){const bytes=new TextEncoder().encode(JSON.stringify({headers:parsed.sheets[0].headers,headerRow:parsed.sheets[0].headerRow,...(parsed.sheets[0].selectedIssueDate?{selectedIssueDate:parsed.sheets[0].selectedIssueDate}:{}),rows:parsed.rows.map(r=>[r.row,r.raw])}));return sourceHash(bytes);}
+export function parseMonthlySource(buffer,month,name='',selectedIssueDate=null){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('اختر الشهر والسنة');
+ if(selectedIssueDate&&(!/^\d{4}-\d{2}-\d{2}$/.test(selectedIssueDate)||date({v:selectedIssueDate},false)!==selectedIssueDate||!selectedIssueDate.startsWith(month+'-')))throw Error('تاريخ إصدار الملف غير صالح');
  const index=XLSX.read(buffer,{type:'array',bookSheets:true});const found=index.SheetNames.filter(n=>n.toLowerCase()==='all');if(found.length!==1)throw Error('ورقة All غير موجودة أو غير فريدة. لا يمكن اعتماد أي ورقة أخرى.');
  const primary=found[0],wb=XLSX.read(buffer,{type:'array',sheets:[primary],cellFormula:true,cellText:true,cellNF:true,cellDates:false});const epoch=wb.Workbook?.WBProps?.date1904===true;
  const sheets=[],rows=[];for(const sheet of [primary]){const ws=wb.Sheets[sheet];if(!ws?.['!ref'])throw Error('ورقة All خالية.');const range=XLSX.utils.decode_range(ws['!ref']);if(range.e.c-range.s.c>200||range.e.r-range.s.r>1000000)throw Error('أبعاد الورقة تحتاج مراجعة');
   const headers=Array.from({length:range.e.c-range.s.c+1},(_,j)=>snapshot(cell(ws,range.s.r,range.s.c+j)));const primarySheet=sheet===primary;
   const columns=columnMap(headers);if(columns.account==null)throw Error('لم يوجد عمود الحساب في All.');
   const candidates=new Set();if(columns.issue!=null)for(let i=range.s.r+1;i<=range.e.r;i++){const d=date(snapshot(cell(ws,i,range.s.c+columns.issue)),epoch);if(d)candidates.add(d);}const issueCandidates=[...candidates];
-  sheets.push({sheet,primary:primarySheet,headerRow:range.s.r+1,headers,columns,count:range.e.r-range.s.r});
+  sheets.push({sheet,primary:primarySheet,headerRow:range.s.r+1,headers,columns,...(selectedIssueDate?{selectedIssueDate}:{}),count:range.e.r-range.s.r});
   for(let i=range.s.r+1;i<=range.e.r;i++){const raw=Array.from({length:headers.length},(_,j)=>snapshot(cell(ws,i,range.s.c+j)));const account=primarySheet?identifier(raw[columns.account]):null;const f={};const issues=[],notes=[];
    if(primarySheet){for(const [j,k] of monthlyFields.entries()){const c=raw[columns[k]];f[k]=['previous','later','duration','multiplier','current','prior','gross','paid'].includes(k)?number(c):['previousDate','laterDate','issue','paymentDate'].includes(k)?date(c,epoch):k==='account'?account:text(c);}
     if(raw[columns.paid]?.t==='s'&&f.paid!==null){f.paid=null;issues.push('payment_text_review');}
     for(const k of ['paid','paymentDate']){const c=raw[columns[k]];if(c&&!blank(c.v)&&f[k]===null){notes.push({field:k,value:text(c),month,row:i+1});issues.push('unclassified_'+k);}}
-    Object.assign(f,resolveIssueDate(f.issue,blank(raw[columns.issue]?.v),issueCandidates,month,Boolean(account)));
+    Object.assign(f,resolveIssueDate(f.issue,blank(raw[columns.issue]?.v),selectedIssueDate?[selectedIssueDate]:issueCandidates,month,Boolean(account)));
     f.notes1=[f.notes,...notes.map(n=>n.month+' / '+(n.field==='paid'?'التسديد':'تاريخ التسديد')+': '+n.value)].filter(v=>!blank(v)).join(' | ')||null;
     if(raw.some(c=>c?.f))issues.push('formula_source');
     if(!account)issues.push('invalid_account');if(required.some(k=>blank(f[k])))issues.push('incomplete');
