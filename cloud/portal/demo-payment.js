@@ -141,10 +141,19 @@ export async function adminDemoPayments(client,parent){
     button('إعادة ضبط المحاكاة',()=>{if(confirm('تأكيد بدء دورة تجريبية جديدة؟'))void change('reset',{confirm:'RESET_DEMO'},'بدأت دورة تجريبية جديدة.');},true));
    controls.append(box);
   }
-  const sum=(arr,key)=>arr.reduce((n,x)=>n+Number(x[key]),0);
-  summary.replaceChildren(metrics([['إجمالي العمليات',sum(data.stats,'total')],['إجمالي المبالغ التجريبية',money(sum(data.stats,'amount'))],
-   ...Object.entries(statuses).map(([key,title])=>[title,sum(data.stats.filter(x=>x.status===key),'total')])]),
-   el('p',gatewayName));
+  const byStatus=new Map();
+  for(const row of data.stats){
+   const totals=byStatus.get(row.status)??{count:0,amount:0};
+   totals.count+=Number(row.total);
+   totals.amount+=Number(row.amount);
+   byStatus.set(row.status,totals);
+  }
+  const successful=byStatus.get('succeeded'),failed=byStatus.get('failed');
+  const otherStatuses=Object.entries(statuses).filter(([key])=>key!=='succeeded'&&key!=='failed');
+  summary.replaceChildren(metrics([
+   ['عدد العمليات الناجحة',successful?.count??0],['مبلغ العمليات الناجحة',money(successful?.amount??0)],
+   ['عدد العمليات الفاشلة',failed?.count??0],['مبلغ المحاولات الفاشلة',money(failed?.amount??0)]
+  ]),metrics(otherStatuses.map(([key,title])=>[title,byStatus.get(key)?.count??0])),el('p',gatewayName));
   results.replaceChildren(list(data.rows,r=>{
    const actions=r.receipt?[receipt(root,status,r)]:[];
    if(data.can_manage&&r.status==='succeeded')actions.push(button('استرداد تجريبي',()=>{if(confirm('تأكيد الاسترداد التجريبي؟'))void change('refund',{id:r.id},'تم الاسترداد في الرصيد التجريبي.');},true));
