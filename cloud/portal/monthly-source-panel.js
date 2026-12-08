@@ -2,6 +2,13 @@ import {displayIssueDate} from './issue-date.js';
 import {node,table} from './content.js';
 import {compareMonthlySources,comparisonDetails,buildMonthlyWorkbook,canonicalExport,sourceTotals} from './monthly-source-intake.js';
 import {archiveRpc} from './monthly-archive-client.js';
+const importColumns=[
+ ['serial','ت'],['account','الحساب'],['name','الاسم'],['category','الصنف'],
+ ['meter','المقياس'],['alley','الزقاق'],['house','الدار'],['previous','ق سابقة'],
+ ['previousDate','ت السابقة'],['later','ق لاحقة'],['laterDate','ت اللاحقة'],
+ ['duration','المدة'],['multiplier','معامل الضرب'],['issue','ت الاصدار'],
+ ['current','الحالي'],['prior','الديون'],['gross','الكلي'],['approvedIssue','تاريخ الإصدار المعتمد']
+];
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2});
 function button(title,fn){const b=node('button',title);b.type='button';b.onclick=fn;return b;}
 function field(title,input){const l=node('label',title);l.append(input);return l;}
@@ -42,11 +49,17 @@ export function monthlySourcePanel(client,parent){
   status.textContent='سُجّل في قاعدة النظام: '+fmt(registered)+'؛ حسابات موجودة للمطابقة: '+fmt(staged)+'؛ صفوف غير معتمدة: '+fmt(excluded+rejected)+'.';
  });
  function controls(){for(const {f,m} of inputs){f.disabled=m.disabled=busy;}preview.disabled=add.disabled=busy;save.disabled=busy||!parsed.length;}
- function draw(){result.replaceChildren();for(const {result:p} of parsed){const s=p.summary,box=node('div','','metrics');result.append(node('h3',p.name+' — '+displayIssueDate(p.sheets[0].selectedIssueDate)));for(const [label,value] of [['صفوف All',s.rows],['الحسابات الفريدة',s.unique],['غير مكتملة',s.incomplete],['صفوف مكررة',s.duplicates],['صفوف بدون حساب',s.unmatched],['تعارضات حساب مكرر',s.conflicts],['فرق الكلي عن الديون والحالي',s.financialConflicts],['ملاحظات مرحّلة',s.notes]]){const m=node('div','','metric');m.append(node('span',label),node('b',fmt(value)));box.append(m);}const sourceRows=p.rows.filter(x=>x.primary),labels=[...p.sheets[0].headers.map((h,i)=>h?.v??'عمود '+(i+1)),'تاريخ الإصدار المعتمد'];const seen=new Set(),main=[],duplicates=[];
+ function draw(){result.replaceChildren();for(const {result:p} of parsed){const s=p.summary,box=node('div','','metrics');result.append(node('h3',p.name+' — '+displayIssueDate(p.sheets[0].selectedIssueDate)));for(const [label,value] of [['صفوف All',s.rows],['الحسابات الفريدة',s.unique],['غير مكتملة',s.incomplete],['صفوف مكررة',s.duplicates],['صفوف بدون حساب',s.unmatched],['تعارضات حساب مكرر',s.conflicts],['فرق الكلي عن الديون والحالي',s.financialConflicts],['ملاحظات مرحّلة',s.notes]]){const m=node('div','','metric');m.append(node('span',label),node('b',fmt(value)));box.append(m);}const sourceRows=p.rows.filter(x=>x.primary),labels=importColumns.map(([,label])=>label);const seen=new Set(),main=[],duplicates=[];
  for(const row of sourceRows){if(row.account&&seen.has(row.account))duplicates.push(row);else{main.push(row);if(row.account)seen.add(row.account);}}
- const displayRows=rows=>rows.map(r=>[...r.raw.map((c,i)=>i===p.sheets[0].columns?.issue?displayIssueDate(r.fields?.issueOriginal):c?.w??c?.v??''),displayIssueDate(r.fields?.issue)]);
- result.append(box,button('تصدير جميع صفوف المصدر Excel',()=>void download(p,false)),button('تصدير الحسابات الفريدة Excel',()=>void download(p,true)),button('كشف الحسابات الفريدة PDF',async()=>{try{const {downloadReportPdf}=await import('./manager-tools.js');const data=canonicalExport(p),indices=[1,2,3,4,5,19,6,7,8,9,10,11,12,13,15,16];await downloadReportPdf({title:'كشف المصدر الشهري للمراجعة',preserveBlanks:true,description:p.month+' — القيم الأصلية، ليست أرصدة مالية معتمدة',headers:indices.map(i=>data[0][i]),rows:data.slice(1).map(r=>indices.map(i=>r[i]==null||r[i]===''?'-':r[i]))},{shouldContinue:()=>root.isConnected});}catch(e){status.textContent=e.message;}}),pagedTable(labels,displayRows(main),p.sheets[0].columns?.account??1));
- if(duplicates.length){const duplicateTable=pagedTable(labels,displayRows(duplicates),p.sheets[0].columns?.account??1);
+ const displayRows=rows=>rows.map(r=>importColumns.map(([key])=>{
+  if(key==='approvedIssue')return displayIssueDate(r.fields?.issue);
+  if(key==='issue')return displayIssueDate(r.fields?.issueOriginal);
+  if(key==='account')return r.account??r.raw[p.sheets[0].columns?.account]?.v;
+  const cell=r.raw[p.sheets[0].columns?.[key]];
+  return cell?.w??cell?.v??null;
+ }));
+ result.append(box,button('تصدير جميع صفوف المصدر Excel',()=>void download(p,false)),button('تصدير الحسابات الفريدة Excel',()=>void download(p,true)),button('كشف الحسابات الفريدة PDF',async()=>{try{const {downloadReportPdf}=await import('./manager-tools.js');const data=canonicalExport(p),indices=[1,2,3,4,5,19,6,7,8,9,10,11,12,13,15,16];await downloadReportPdf({title:'كشف المصدر الشهري للمراجعة',preserveBlanks:true,description:p.month+' — القيم الأصلية، ليست أرصدة مالية معتمدة',headers:indices.map(i=>data[0][i]),rows:data.slice(1).map(r=>indices.map(i=>r[i]==null||r[i]===''?'-':r[i]))},{shouldContinue:()=>root.isConnected});}catch(e){status.textContent=e.message;}}),pagedTable(labels,displayRows(main),1));
+ if(duplicates.length){const duplicateTable=pagedTable(labels,displayRows(duplicates),1);
  duplicateTable.hidden=true;const toggle=button('إظهار الحسابات المكررة ('+fmt(duplicates.length)+')',()=>{duplicateTable.hidden=!duplicateTable.hidden;toggle.setAttribute('aria-expanded',String(!duplicateTable.hidden));toggle.textContent=(duplicateTable.hidden?'إظهار':'إخفاء')+' الحسابات المكررة ('+fmt(duplicates.length)+')';});toggle.setAttribute('aria-expanded','false');result.append(toggle,duplicateTable);}
  const sums=sourceTotals(p);result.append(node('h4','مجاميع المصدر دون مضاعفة الحسابات المكررة — ليست أرصدة معتمدة'),table(['الحقل','المجموع المعروف','حسابات بلا قيمة أو متعارضة'],[['الديون السابقة','prior'],['الحالي','current'],['الكلي','gross'],['التسديد','paid'],['المتبقي','remaining'],['الاستهلاك','units']].map(([label,k])=>[label,sums[k].missing===p.summary.unique?'-':fmt(sums[k].sum),fmt(sums[k].missing)])));}
  for(let i=1;i<parsed.length;i++){const a=parsed[i-1].result,b=parsed[i].result,c=compareMonthlySources(a,b),detail=comparisonDetails(a,b);result.append(node('h3','مطابقة '+a.month+' / '+b.month),table(['مطابق','جديد','غائب في اللاحق','اختلاف القراءات','مكرر غير محسوم'],[[c.matched,c.added,c.absent,c.readingConflict,c.unresolved]]),button('تصدير جميع نتائج المطابقة Excel',async()=>{const XLSX=await import('xlsx'),w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([detail.headers,...detail.rows]),'Comparison');XLSX.writeFile(w,'alnoor-comparison-'+a.month+'-'+b.month+'.xlsx');}),pagedTable(detail.headers,detail.rows,0));}}
