@@ -120,15 +120,16 @@ export async function citizenDemoPayments(client,parent){
 export async function adminDemoPayments(client,parent){
  const api=demoPaymentGateway(client),{root,status}=shell(parent,'إدارة الدفع الإلكتروني التجريبي');
  const controls=el('div'),summary=el('div'),results=el('div');
- root.append(summary,controls,results);
- let offset=0,revision=0,controlBusy=false;
+ root.append(controls,summary,results);
+ let offset=0,revision=0,controlBusy=false,refreshing=false,lastReport='';
  async function change(action,body,notice){
   if(controlBusy)return;controlBusy=true;
   try{await api.request(action,body);if(action==='reset')offset=0;await read();status.textContent=notice;}catch(error){status.textContent=error.message;}finally{controlBusy=false;}
  }
- async function read(){
+ async function read(renderControls=true){
   const token=++revision;const data=await api.request('report',{offset});
   if(token!==revision)return;
+  if(renderControls){
   controls.replaceChildren(el('h4','الوضع الحالي '+data.mode));
   if(data.district_scope)controls.append(el('p','يعرض التقرير العمليات التجريبية للمحلات المكلّف بها حسابك.','note'));
   if(data.can_manage){
@@ -146,6 +147,7 @@ export async function adminDemoPayments(client,parent){
      await api.request('configure_scenario',{scenario:scenario.value});
      savedScenario=scenario.value;
      status.textContent='حُفظت نتيجة المحاكاة للعمليات الجديدة.';
+     await refreshReport();
     }catch(error){scenario.value=savedScenario;status.textContent=error.message;}
     finally{controlBusy=false;scenario.disabled=save.disabled=reset.disabled=false;}
    };
@@ -153,6 +155,10 @@ export async function adminDemoPayments(client,parent){
    box.append(label('وضع الدفع',mode),label('نتيجة المحاكاة للعمليات الجديدة',scenario),save,reset);
    controls.append(box);
   }
+  }
+  const signature=JSON.stringify([offset,data.can_manage,data.rows,data.stats,data.total]);
+  if(signature===lastReport)return;
+  lastReport=signature;
   const byStatus=new Map();
   for(const row of data.stats){
    const totals=byStatus.get(row.status)??{count:0,amount:0};
@@ -186,6 +192,21 @@ export async function adminDemoPayments(client,parent){
   };
   results.append(prev,next,button('تصدير الصفحة PDF',()=>report(root,'تقرير عمليات الدفع التجريبي',columns,data.rows.map(rowValues),status,reportSummary),true));
  }
+ async function refreshReport(){
+  if(refreshing)return;
+  refreshing=true;
+  try{await read(false);}catch{/* Keep the last report visible until the next refresh. */}
+  finally{refreshing=false;}
+ }
+ function scheduleRefresh(){
+  if(!root.isConnected)return;
+  setTimeout(async()=>{
+   if(!root.isConnected)return;
+   if(!document.hidden&&!controlBusy&&!results.contains(document.activeElement))await refreshReport();
+   scheduleRefresh();
+  },3000);
+ }
  const load=()=>read().catch(error=>{status.textContent=error.message;});
  await load();
+ scheduleRefresh();
 }
