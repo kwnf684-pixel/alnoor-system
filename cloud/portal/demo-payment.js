@@ -2,9 +2,8 @@ import './demo-payment.css';
 import {downloadReportPdf} from './manager-tools.js';
 
 const warning='تجريبي — لا يمثل تسديداً مالياً حقيقياً';
-const providers={qi:'Qi Card',visa:'Visa',mastercard:'Mastercard',zaincash:'ZainCash',fib:'First Iraqi Bank (FIB)',fastpay:'FastPay'};
+const gatewayName='بوابة الشركة التجريبية';
 const statuses={succeeded:'ناجحة',failed:'فاشلة',pending:'معلقة',cancelled:'ملغاة',expired:'انتهت المهلة',interrupted:'انقطع الاتصال',refunded:'مستردة'};
-const kinds={full:'التسديد الكامل',current:'تسديد الفاتورة الحالية',partial:'تسديد جزئي'};
 const money=v=>v==null?'—':Number(v).toLocaleString('ar-IQ')+' د.ع';
 const date=v=>v?new Intl.DateTimeFormat('ar-IQ',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Baghdad'}).format(new Date(v)):'—';
 const errors={disabled:'الدفع الإلكتروني معطل حالياً.',invalid:'تحقق من البيانات المدخلة.',amount:'لا يوجد مبلغ قابل للتسديد بهذا الخيار، أو يتجاوز المبلغ الرصيد التجريبي.',balance:'لا يتوفر رصيد تجريبي لهذه العملية.',changed:'تغير الرصيد التجريبي. راجع المبلغ مرة أخرى.',duplicate:'استُخدم الرقم المرجعي لطلب مختلف.',transition:'حالة العملية لا تسمح بهذا الإجراء.',unavailable:'السجل غير متاح.'};
@@ -33,7 +32,7 @@ function metrics(data){
  return grid;
 }
 const columns=['رقم العملية','الحساب','التاريخ والوقت','الوسيلة','المبلغ التجريبي','المتبقي التجريبي','الحالة'];
-const rowValues=r=>[r.id,r.account,date(r.created_at),providers[r.provider],money(r.amount),money(r.remaining),statuses[r.status]];
+const rowValues=r=>[r.id,r.account,date(r.created_at),gatewayName,money(r.amount),money(r.remaining),statuses[r.status]];
 function report(root,title,headers,rows,status){
  return downloadReportPdf({title,headers,rows,description:warning,watermark:warning},{shouldContinue:()=>root.isConnected}).catch(e=>{status.textContent=e.message;});
 }
@@ -52,11 +51,12 @@ function receipt(root,status,r){
 export async function citizenDemoPayments(client,parent){
  const api=demoPaymentGateway(client),{root,status}=shell(parent,'الدفع الإلكتروني التجريبي');
  const summary=el('div'),form=el('form','','demo-form'),review=el('div','','demo-review'),history=el('div');
- const account=select({},'اختر اشتراك الكهرباء'),kind=select(kinds),provider=select(providers,'اختر وسيلة الدفع'),value=el('input');
- account.required=provider.required=true;value.inputMode='decimal';value.maxLength=17;
- const partial=label('المبلغ الجزئي',value);partial.hidden=true;
- const preview=el('button','مراجعة الدفع');form.append(label('الاشتراك المرتبط',account),label('طريقة التسديد',kind),partial,label('وسيلة الدفع',provider),preview);
- const providerStrip=el('div','','demo-providers');for(const brand of Object.values(providers)){const mark=el('span',brand);mark.dir='ltr';providerStrip.append(mark);}
+ const account=select({},'اختر اشتراك الكهرباء');
+ account.required=true;
+ const preview=el('button','مراجعة تسديد كامل القائمة');
+ form.append(label('الاشتراك المرتبط',account),preview);
+ const providerStrip=el('div','','demo-providers');
+ providerStrip.append(el('span',gatewayName));
  root.append(summary,providerStrip,form,review,el('h3','سجل الدفع التجريبي'),history);
  let data,offset=0,locked=false;
  const notice=(text,type='')=>{status.className='demo-feedback '+type;status.textContent=text;};
@@ -68,14 +68,12 @@ export async function citizenDemoPayments(client,parent){
  }
  function draw(){
   const item=data?.accounts.find(x=>String(x.subscription)===account.value);
-  preview.disabled=locked||data?.mode!=='DEMO'||!item;
-  partial.hidden=kind.value!=='partial';
-  value.required=!partial.hidden;
+  preview.disabled=locked||data?.mode!=='DEMO'||Number(item?.demo_full)<=0||item?.demo_full==null;
   summary.replaceChildren();
   if(!item){summary.append(el('p',data?.accounts.length?'اختر اشتراكاً لعرض المبالغ.':'لا توجد اشتراكات مرتبطة بحسابك.'));return;}
   summary.append(el('h4','بيانات الفاتورة للعرض'),metrics([
    ['الديون السابقة',money(item.debt)],['الرصيد الحالي',money(item.current)],['الطلب الكلي',money(item.gross)],['المبلغ المسدد',money(item.paid)],['الرصيد المتبقي',money(item.remaining)]
-  ]),el('h4','أرصدة المحاكاة'),metrics([['كامل المستحق التجريبي',money(item.demo_full)],['الفاتورة الحالية التجريبية',money(item.demo_current)]]));
+  ]),el('h4','أرصدة المحاكاة'),metrics([['كامل المستحق التجريبي',money(item.demo_full)],['يشمل','الديون السابقة والشهر الحالي']]));
  }
  async function loadHistory(){
   const rows=await api.request('history',{offset});
@@ -84,11 +82,11 @@ export async function citizenDemoPayments(client,parent){
   const next=button('التالي',()=>{offset+=50;void loadHistory().catch(e=>notice(e.message));},true);
   previous.disabled=offset===0;next.disabled=rows.length<50;history.append(previous,next);
  }
- function lock(on){locked=on;for(const input of [account,kind,provider,value])input.disabled=on;draw();}
+ function lock(on){locked=on;account.disabled=on;draw();}
  form.oninput=()=>{if(!locked){review.replaceChildren();draw();}};
  form.onsubmit=async e=>{
   e.preventDefault();if(locked||preview.disabled)return;lock(true);review.replaceChildren();
-  const payload={subscription:account.value,provider:provider.value,kind:kind.value,amount:value.value.trim().replace(/[٠-٩۰-۹]/g,c=>'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'.indexOf(c)%10).replace('٫','.')};
+  const payload={subscription:account.value};
   notice('جاري تجهيز المراجعة…');
   try{
    const q=await api.request('quote',payload);
@@ -112,7 +110,7 @@ export async function citizenDemoPayments(client,parent){
      else notice('حُفظت نتيجة المحاكاة. تعذر تحديث العرض.');
     }finally{review.removeAttribute('aria-busy');if(!review.contains(confirm))lock(false);}
    });
-   review.append(el('h4','مراجعة الدفع التجريبي'),metrics([['الحساب',q.account],['الوسيلة',providers[payload.provider]],['المبلغ',money(q.amount)]]),confirm,cancel);
+   review.append(el('h4','مراجعة الدفع التجريبي'),metrics([['الحساب',q.account],['الوسيلة',gatewayName],['المبلغ',money(q.amount)]]),confirm,cancel);
    confirm.focus();
   }catch(error){notice(error.message);lock(false);}
  };
@@ -122,8 +120,8 @@ export async function citizenDemoPayments(client,parent){
 export async function adminDemoPayments(client,parent){
  const api=demoPaymentGateway(client),{root,status}=shell(parent,'إدارة الدفع الإلكتروني التجريبي');
  const controls=el('div'),summary=el('div'),filters=el('form','','demo-form'),results=el('div');
- const state=select(statuses,'كل الحالات'),provider=select(providers,'كل الوسائل'),search=el('input');
- filters.append(label('الحالة',state),label('الوسيلة',provider),label('بحث برقم العملية أو آخر أرقام الحساب',search),el('button','بحث'));
+ const state=select(statuses,'كل الحالات'),search=el('input');
+ filters.append(label('الحالة',state),label('بحث برقم العملية أو آخر أرقام الحساب',search),el('button','بحث'));
  root.append(controls,summary,filters,results);
  let offset=0,revision=0,controlBusy=false;
  async function change(action,body,notice){
@@ -131,7 +129,7 @@ export async function adminDemoPayments(client,parent){
   try{await api.request(action,body);await read();status.textContent=notice;}catch(error){status.textContent=error.message;}finally{controlBusy=false;}
  }
  async function read(){
-  const token=++revision;const data=await api.request('report',{status:state.value,provider:provider.value,search:search.value,offset});
+  const token=++revision;const data=await api.request('report',{status:state.value,search:search.value,offset});
   if(token!==revision)return;
   controls.replaceChildren(el('h4','الوضع الحالي '+data.mode));
   if(data.can_manage){
@@ -145,7 +143,7 @@ export async function adminDemoPayments(client,parent){
   const sum=(arr,key)=>arr.reduce((n,x)=>n+Number(x[key]),0);
   summary.replaceChildren(metrics([['إجمالي العمليات',sum(data.stats,'total')],['إجمالي المبالغ التجريبية',money(sum(data.stats,'amount'))],
    ...Object.entries(statuses).map(([key,title])=>[title,sum(data.stats.filter(x=>x.status===key),'total')])]),
-   el('h4','إحصائيات وسائل الدفع'),metrics(Object.entries(providers).map(([key,name])=>{const rows=data.stats.filter(x=>x.provider===key);return [name,sum(rows,'total')+' عملية · '+money(sum(rows,'amount'))];})));
+   el('p',gatewayName));
   results.replaceChildren(list(data.rows,r=>{
    const actions=r.receipt?[receipt(root,status,r)]:[];
    if(data.can_manage&&r.status==='succeeded')actions.push(button('استرداد تجريبي',()=>{if(confirm('تأكيد الاسترداد التجريبي؟'))void change('refund',{id:r.id},'تم الاسترداد في الرصيد التجريبي.');},true));

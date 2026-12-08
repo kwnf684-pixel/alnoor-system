@@ -11,16 +11,13 @@ insert into alnoor_private.demo_payment_settings default values;
 create table alnoor_private.demo_payment_balances (
  generation bigint not null, citizen uuid not null, subscription bigint not null,
  full_due numeric(16,2) not null check(full_due>=0),
- current_due numeric(16,2) check(current_due>=0 and current_due<=full_due),
  primary key(generation,citizen,subscription)
 );
 create table alnoor_private.demo_payment_operations (
  id uuid primary key default gen_random_uuid(), generation bigint not null,
  citizen uuid not null, subscription bigint not null, request_id uuid not null,
- account_mask text not null, provider text not null check(provider in ('qi','visa','mastercard','zaincash','fib','fastpay')),
- kind text not null check(kind in ('full','current','partial')),
- requested numeric(16,2), amount numeric(16,2) not null check(amount>0),
- current_part numeric(16,2) not null check(current_part>=0 and current_part<=amount),
+ account_mask text not null, provider text not null check(provider='demo_company'),
+ amount numeric(16,2) not null check(amount>0),
  remaining numeric(16,2) not null check(remaining>=0),
  status text not null check(status in ('succeeded','failed','pending','cancelled','expired','interrupted','refunded')),
  created_at timestamptz not null default clock_timestamp(), updated_at timestamptz not null default clock_timestamp(),
@@ -51,10 +48,17 @@ revoke all on function alnoor_private.demo_gateway_outcome(text) from public,ano
 create function alnoor_private.demo_payment_view(p_row alnoor_private.demo_payment_operations) returns jsonb
 language sql stable set search_path='' as $$
  select jsonb_build_object('id',p_row.id,'receipt',case when p_row.status in ('succeeded','refunded') then 'DEMO-'||p_row.id end,
- 'account',p_row.account_mask,'provider',p_row.provider,'kind',p_row.kind,'amount',p_row.amount,
+ 'account',p_row.account_mask,'provider',p_row.provider,'amount',p_row.amount,
  'remaining',p_row.remaining,'status',p_row.status,'created_at',p_row.created_at,'updated_at',p_row.updated_at)
 $$;
 revoke all on function alnoor_private.demo_payment_view(alnoor_private.demo_payment_operations) from public,anon,authenticated;
+
+-- Refuse an incomplete source rather than treating an unknown settlement as zero.
+create function alnoor_private.demo_full_due(p_debt numeric,p_current numeric,p_paid numeric) returns numeric
+language sql immutable strict set search_path='' as $$
+ select case when p_paid>=0 then greatest(0,p_debt+p_current-p_paid) end
+$$;
+revoke all on function alnoor_private.demo_full_due(numeric,numeric,numeric) from public,anon,authenticated;
 
 create function alnoor_private.demo_payment(p_action text,p_data jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
@@ -63,8 +67,8 @@ declare
  cfg alnoor_private.demo_payment_settings%rowtype;
  op alnoor_private.demo_payment_operations%rowtype;
  bal alnoor_private.demo_payment_balances%rowtype;
- sid bigint; request_key uuid; account text; payable numeric; bill_due numeric;
- chosen text; pay_kind text; desired numeric; value_due numeric; from_current numeric;
+ sid bigint; request_key uuid; account text; payable numeric;
+ value_due numeric;
  outcome text; output jsonb; rows_json jsonb; mode_input text; scope_status text; scope_provider text; search text;
  report_offset int; total_rows bigint; staff_manager boolean;
 begin
@@ -128,16 +132,15 @@ begin
   if p_action='refund' then
    outcome:='refunded';
    bal.full_due:=bal.full_due+op.amount;
-   bal.current_due:=bal.current_due+op.current_part;
   else
    outcome:=p_data->>'status';
    if outcome is null or outcome not in ('succeeded','failed','cancelled','expired') then return jsonb_build_object('error','transition'); end if;
    if outcome='succeeded' then
-    if bal.full_due<op.amount or coalesce(bal.current_due,0)<op.current_part then return jsonb_build_object('error','balance'); end if;
-    bal.full_due:=bal.full_due-op.amount;bal.current_due:=bal.current_due-op.current_part;
+    if bal.full_due<op.amount then return jsonb_build_object('error','balance'); end if;
+    bal.full_due:=bal.full_due-op.amount;
    end if;
   end if;
-  update alnoor_private.demo_payment_balances set full_due=bal.full_due,current_due=bal.current_due
+  update alnoor_private.demo_payment_balances set full_due=bal.full_due
   where generation=bal.generation and citizen=bal.citizen and subscription=bal.subscription;
   update alnoor_private.demo_payment_operations set status=outcome,remaining=bal.full_due,updated_at=clock_timestamp() where id=op.id returning * into op;
   insert into alnoor_private.demo_payment_audit(actor,generation,operation,action,detail)
@@ -150,12 +153,11 @@ begin
  end if;
  if p_action='overview' then
   select coalesce(jsonb_agg(jsonb_build_object('subscription',l.subscription_id,'account',o.subscription_number,'name',o.subscriber_name,
-   'debt',b.prior_debt,'current',b.current_amount,'gross',b.billed_amount,'paid',b.paid_amount,'remaining',b.remaining_amount,
-   'demo_full',case when d.citizen is not null then d.full_due when o.debt_amount is not null then greatest(0,o.debt_amount) end,
-   'demo_current',case when d.citizen is not null then d.current_due when b.remaining_amount is not null and o.debt_amount is not null
-                  then greatest(0,least(b.remaining_amount,o.debt_amount)) end) order by o.subscription_number),'[]') into rows_json
+   'debt',b.prior_debt,'current',b.current_amount,'gross',b.prior_debt+b.current_amount,'paid',b.paid_amount,'remaining',total.due,
+   'demo_full',coalesce(d.full_due,total.due)) order by o.subscription_number),'[]') into rows_json
   from public.citizen_subscription_links l join public.alnoor_account_overview o using(subscription_id)
   left join alnoor_private.citizen_current_excel_bills() b using(subscription_id)
+  cross join lateral (select alnoor_private.demo_full_due(b.prior_debt,b.current_amount,b.paid_amount) due) total
   left join alnoor_private.demo_payment_balances d on d.generation=cfg.generation and d.citizen=actor and d.subscription=l.subscription_id
   where l.user_id=actor;
   return jsonb_build_object('mode',cfg.mode,'accounts',rows_json);
@@ -170,14 +172,11 @@ begin
  end if;
  if p_action not in ('quote','confirm') then return jsonb_build_object('error','invalid'); end if;
  if cfg.mode<>'DEMO' then return jsonb_build_object('error','disabled'); end if;
- sid:=(p_data->>'subscription')::bigint;chosen:=p_data->>'provider';pay_kind:=p_data->>'kind';
- if sid is null or chosen is null or chosen not in ('qi','visa','mastercard','zaincash','fib','fastpay')
-    or pay_kind is null or pay_kind not in ('full','current','partial') then return jsonb_build_object('error','invalid'); end if;
- if pay_kind='partial' then
-  if coalesce(p_data->>'amount','') !~ '^[0-9]{1,14}(\.[0-9]{1,2})?$' then return jsonb_build_object('error','amount'); end if;
-  desired:=(p_data->>'amount')::numeric;
- end if;
- select o.subscription_number,o.debt_amount into account,payable from public.citizen_subscription_links l
+ -- Quote/confirm accept neither a caller-supplied payment method nor a partial amount.
+ if (p_data ?| array['kind','provider','amount']) then return jsonb_build_object('error','invalid'); end if;
+ sid:=(p_data->>'subscription')::bigint;
+ if sid is null then return jsonb_build_object('error','invalid'); end if;
+ select o.subscription_number into account from public.citizen_subscription_links l
  join public.alnoor_account_overview o using(subscription_id)
  where l.subscription_id=sid and l.user_id=actor for share of l;
  if not found then return jsonb_build_object('error','unavailable'); end if;
@@ -187,38 +186,35 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('alnoor-demo:'||actor||':'||request_key,0));
   select * into op from alnoor_private.demo_payment_operations where generation=cfg.generation and citizen=actor and request_id=request_key;
   if found then
-   if op.subscription<>sid or op.provider<>chosen or op.kind<>pay_kind or op.requested is distinct from desired then
+   if op.subscription<>sid then
     return jsonb_build_object('error','duplicate'); end if;
    return alnoor_private.demo_payment_view(op);
   end if;
  end if;
- if payable is null or payable>=100000000000000 then return jsonb_build_object('error','balance'); end if;
- payable:=greatest(payable,0);
- select case when b.remaining_amount is not null then greatest(0,least(b.remaining_amount,payable)) end into bill_due
+ select alnoor_private.demo_full_due(b.prior_debt,b.current_amount,b.paid_amount) into payable
  from alnoor_private.citizen_current_excel_bills() b where b.subscription_id=sid;
+ if payable is null or payable>=100000000000000 then return jsonb_build_object('error','balance'); end if;
  if p_action='confirm' then
-  insert into alnoor_private.demo_payment_balances(generation,citizen,subscription,full_due,current_due)
-   values(cfg.generation,actor,sid,payable,bill_due) on conflict do nothing;
+  insert into alnoor_private.demo_payment_balances(generation,citizen,subscription,full_due)
+   values(cfg.generation,actor,sid,payable) on conflict do nothing;
   select * into bal from alnoor_private.demo_payment_balances where generation=cfg.generation and citizen=actor and subscription=sid for update;
  else
   select * into bal from alnoor_private.demo_payment_balances where generation=cfg.generation and citizen=actor and subscription=sid;
  end if;
- if found then payable:=bal.full_due;bill_due:=bal.current_due; end if;
- value_due:=case pay_kind when 'full' then payable when 'current' then bill_due else desired end;
- if value_due is null or value_due<=0 or value_due>payable then return jsonb_build_object('error','amount'); end if;
+ if found then payable:=bal.full_due; end if;
+ value_due:=payable;
+ if value_due<=0 then return jsonb_build_object('error','amount'); end if;
  if p_action='quote' then return jsonb_build_object('amount',value_due,'account','•••• '||right(account,4),'generation',cfg.generation); end if;
  if (p_data->>'expected')::numeric is distinct from value_due or (p_data->>'generation')::bigint is distinct from cfg.generation then
   return jsonb_build_object('error','changed'); end if;
- -- Full/partial simulations account for the portion that applies to this bill first.
- from_current:=least(coalesce(bill_due,0),value_due);
  outcome:=alnoor_private.demo_gateway_outcome(cfg.scenario);
  if outcome='succeeded' then
   payable:=payable-value_due;
-  update alnoor_private.demo_payment_balances set full_due=payable,current_due=bill_due-from_current
+  update alnoor_private.demo_payment_balances set full_due=payable
   where generation=cfg.generation and citizen=actor and subscription=sid;
  end if;
- insert into alnoor_private.demo_payment_operations(generation,citizen,subscription,request_id,account_mask,provider,kind,requested,amount,current_part,remaining,status)
- values(cfg.generation,actor,sid,request_key,'•••• '||right(account,4),chosen,pay_kind,desired,value_due,from_current,payable,outcome) returning * into op;
+ insert into alnoor_private.demo_payment_operations(generation,citizen,subscription,request_id,account_mask,provider,amount,remaining,status)
+ values(cfg.generation,actor,sid,request_key,'•••• '||right(account,4),'demo_company',value_due,payable,outcome) returning * into op;
  insert into alnoor_private.demo_payment_audit(actor,generation,operation,action,detail)
  values(actor,cfg.generation,op.id,'simulate',jsonb_build_object('status',outcome));
  return alnoor_private.demo_payment_view(op);
