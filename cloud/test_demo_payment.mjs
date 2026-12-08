@@ -101,6 +101,13 @@ for(const status of ['failed','cancelled','expired','interrupted','refunded','pe
  }else assert.equal(x.r.remaining,3900);
 }
 await identity(3,'aal2');assert.equal((await rpc('report')).total,7);
+assert.equal((await rpc('configure_scenario',{scenario:'all'})).ok,true);
+assert.equal((await rpc('report')).scenario,'all');
+for(const status of ['succeeded','failed','pending','cancelled','expired','interrupted','refunded','succeeded']){
+ await identity(1);const entry=await pay();assert.equal(entry.r.status,status);
+ assert.equal((await rpc('confirm',entry.input)).status,status);
+ if(status==='succeeded'){await identity(3,'aal2');assert.equal((await rpc('refund',{id:entry.r.id})).status,'refunded');}
+}
 await db.exec('reset role');assert.deepEqual(await native(),before);
 assert.ok((await db.query('select count(*) n from alnoor_private.demo_payment_audit')).rows[0].n>12);
 await db.exec('set role anon');await assert.rejects(rpc('overview'),e=>e.code==='42501');

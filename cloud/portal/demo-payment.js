@@ -141,7 +141,7 @@ export async function adminDemoPayments(client,parent){
   controls.replaceChildren(el('h4','الوضع الحالي '+data.mode));
   if(data.district_scope)controls.append(el('p','يعرض التقرير العمليات التجريبية للمحلات المكلّف بها حسابك.','note'));
   if(data.can_manage){
-   const mode=select({DEMO:'DEMO — تجريبي',DISABLED:'DISABLED — معطل'}),scenario=select(statuses);
+   const mode=select({DEMO:'DEMO — تجريبي',DISABLED:'DISABLED — معطل'}),scenario=select({...statuses,all:'كل الحالات — بالتناوب'});
    mode.value=data.mode;scenario.value=data.scenario;
    const save=button('حفظ الإعدادات',()=>change('configure',{mode:mode.value,scenario:scenario.value},'حُفظت إعدادات المحاكاة.'));
    const reset=button('إعادة ضبط المحاكاة',()=>{if(confirm('تأكيد بدء دورة تجريبية جديدة؟'))void change('reset',{confirm:'RESET_DEMO'},'بدأت دورة تجريبية جديدة.');},true);

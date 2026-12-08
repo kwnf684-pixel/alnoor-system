@@ -3,7 +3,7 @@ create table alnoor_private.demo_payment_settings (
  id boolean primary key default true check(id),
  mode text not null default 'DEMO' check(mode in ('DISABLED','DEMO','LIVE')),
  live_ready boolean not null default false check(not live_ready),
- scenario text not null default 'succeeded' check(scenario in ('succeeded','failed','pending','cancelled','expired','interrupted','refunded')),
+ scenario text not null default 'succeeded' check(scenario in ('succeeded','failed','pending','cancelled','expired','interrupted','refunded','all')),
  generation bigint not null default 1,
  check(mode<>'LIVE' or live_ready)
 );
@@ -38,10 +38,14 @@ revoke all on alnoor_private.demo_payment_settings,alnoor_private.demo_payment_b
  alnoor_private.demo_payment_operations,alnoor_private.demo_payment_audit from public,anon,authenticated;
 
 -- Provider-neutral Demo adapter. Production verification and settlement require a separately approved adapter.
+create sequence alnoor_private.demo_gateway_cycle minvalue 1 maxvalue 7 cycle;
+revoke all on sequence alnoor_private.demo_gateway_cycle from public,anon,authenticated;
+
 create function alnoor_private.demo_gateway_outcome(p_scenario text) returns text
-language sql immutable set search_path='' as $$
- select case when p_scenario in ('succeeded','failed','pending','cancelled','expired','interrupted','refunded')
-             then p_scenario else 'failed' end
+language sql volatile set search_path='' as $$
+ select case when p_scenario='all' then
+  (array['succeeded','failed','pending','cancelled','expired','interrupted','refunded'])[nextval('alnoor_private.demo_gateway_cycle'::regclass)::int]
+ else p_scenario end
 $$;
 revoke all on function alnoor_private.demo_gateway_outcome(text) from public,anon,authenticated;
 
@@ -94,7 +98,7 @@ begin
   mode_input:=case when p_action='configure_scenario' then cfg.mode else p_data->>'mode' end;
   outcome:=p_data->>'scenario';
   if mode_input is null or mode_input not in ('DISABLED','DEMO') or outcome is null
-     or outcome<>alnoor_private.demo_gateway_outcome(outcome) then return jsonb_build_object('error','invalid'); end if;
+     or outcome not in ('succeeded','failed','pending','cancelled','expired','interrupted','refunded','all') then return jsonb_build_object('error','invalid'); end if;
   update alnoor_private.demo_payment_settings set mode=mode_input,scenario=outcome where id;
   insert into alnoor_private.demo_payment_audit(actor,generation,action,detail)
     values(actor,cfg.generation,p_action,jsonb_build_object('mode',mode_input,'scenario',outcome));
